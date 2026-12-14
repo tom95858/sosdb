@@ -20,10 +20,18 @@ libods_la_SOURCES = \
     ods_opt.c \
     ods_rbt.c \
     ods_log.c ods_log.h \
+    ods_exc.c ods_exc.h \
     fnv_hash.h
 libods_la_LIBADD = -ldl -lpthread -luuid -lz -lrt
 # libods_la_LDFLAGS = -pg
 lib_LTLIBRARIES += libods.la
+
+# TRY/EXCEPT/FINALLY exceptions: run with "make check"
+test_ods_exc_SOURCES = test_ods_exc.c
+test_ods_exc_CFLAGS = $(AM_CFLAGS)
+test_ods_exc_LDADD = libods.la -lpthread
+check_PROGRAMS = test_ods_exc
+TESTS = test_ods_exc
 
 libidx_HTBL_la_SOURCES = ht.c ht.h
 # libidx_HTBL_la_CFLAGS = $(AM_CFLAGS)
