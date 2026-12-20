@@ -2598,42 +2598,6 @@ sos_type_t ast_expr_type(struct ast_term *expr)
 	assert(0 == "Invalid expression op");
 }
 
-static void cast_attr_value(sos_value_t cast, sos_value_t value, sos_attr_t attr)
-{
-	switch (sos_attr_type(attr)) {
-	case SOS_TYPE_INT16:
-		cast->data->prim.double_ = (double)value->data->prim.int16_;
-		break;
-	case SOS_TYPE_UINT16:
-		cast->data->prim.double_ = (double)value->data->prim.uint16_;
-		break;
-	case SOS_TYPE_INT32:
-		cast->data->prim.double_ = (double)value->data->prim.int32_;
-		break;
-	case SOS_TYPE_UINT32:
-		cast->data->prim.double_ = (double)value->data->prim.uint32_;
-		break;
-	case SOS_TYPE_INT64:
-		cast->data->prim.double_ = (double)value->data->prim.int64_;
-		break;
-	case SOS_TYPE_UINT64:
-		cast->data->prim.double_ = (double)value->data->prim.uint64_;
-		break;
-	case SOS_TYPE_FLOAT:
-		cast->data->prim.double_ = (double)value->data->prim.float_;
-		break;
-	case SOS_TYPE_DOUBLE:
-		cast->data->prim.double_ = (double)value->data->prim.double_;
-		break;
-	case SOS_TYPE_TIMESTAMP:
-		cast->data->prim.double_ = (double)value->data->prim.uint64_;
-		break;
-	case SOS_TYPE_LONG_DOUBLE:
-	default:
-		assert(0);
-	}
-}
-
 sos_value_t ast_expr_eval(struct ast *ast, struct ast_term *term,
 			  sos_value_t result, sos_type_t *type,
 			  sos_obj_t obj)
