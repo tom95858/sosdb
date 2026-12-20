@@ -793,6 +793,31 @@ int show_command(cmd_t cmd, av_list_t avl)
 	return 0;
 }
 
+int polish_mask(int mask)
+{
+	/* Check if there are bits */
+	if (mask & ~0666) {
+		/* print a warning that these are stripped */
+		printf("Warning: ignoring garbage in mask '%o'.\n", mask & ~0666);
+	}
+	/* Turn off garbage bits */
+	mask = mask & 0666;
+
+	if (!mask) {
+		/* Failed that read/write remain */
+		printf("Error: the mask contains no RW permissions for any user.\n");
+	} else {
+		/* read must include write, and write must include read */
+		if (mask & 0600)
+			mask |= 0600;
+		if (mask & 060)
+			mask |= 060;
+		if (mask & 06)
+			mask |= 06;
+	}
+	return mask;
+}
+
 int open_container(cmd_t cmd, av_list_t avl)
 {
 	char *path;
@@ -801,7 +826,7 @@ int open_container(cmd_t cmd, av_list_t avl)
 	av_t av;
 
 	if (!g_session) {
-		printf("Please connect to a cluster with the 'attach' command "
+		printf("Connect to a cluster with the 'attach' command "
 		       "before attempting to open a container\n");
 		return 0;
 	}
@@ -813,25 +838,32 @@ int open_container(cmd_t cmd, av_list_t avl)
 	path = av->value_str;
 	av = av_find(avl, "perm");
 	if (av) {
-		if (strstr(av->value_str, "ro"))
+		if (0 == strcasecmp(av->value_str, "ro"))
 			perm = SOS_PERM_RD;
-		else
+		else if (0 == strcasecmp(av->value_str, "rw"))
 			perm = SOS_PERM_RW;
-		if (strstr(av->value_str, "create"))
+		else if (0 == strcasecmp(av->value_str, "create"))
 			perm = SOS_PERM_CREAT | SOS_PERM_RW;
+		else {
+			printf("Invalid 'perm' parameter value '%s'. "
+			       "Value must be 'rw', 'ro', 'or 'create'\n",
+			       av->value_str);
+			return 0;
+		}
 	} else {
 		perm = SOS_PERM_RW;
 	}
 	av = av_find(avl, "mode");
 	if (av) {
-		mode = strtol(av->name, NULL, 0);
+		mode = strtol(av->value_str, NULL, 0);
+		mode = polish_mask(mode);
 	} else {
 		mode = 0660;
 	}
-
 	g_cont = dsos_container_open(g_session, path, perm, mode);
 	if (!g_cont) {
-		perror(NULL);
+		printf("Error %d: %s\n",
+		       dsos_last_err(), dsos_last_errmsg());
 		return errno;
 	}
 	return 0;
