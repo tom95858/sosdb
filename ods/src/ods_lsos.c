@@ -180,7 +180,8 @@ static int init_pgtbl(int pg_fd)
 	pgt.base.be_vers.minor = ODS_VER_MINOR;
 	pgt.base.be_vers.fix = ODS_VER_FIX;
 	pgt.base.be_type = ODS_BE_LSOS;
-	strncpy((char *)pgt.base.be_vers.commit_id, ODS_COMMIT_ID, sizeof(pgt.base.be_vers.commit_id));
+	strncpy((char *)pgt.base.be_vers.commit_id, ODS_COMMIT_ID,
+		sizeof(pgt.base.be_vers.commit_id));
 	pgt.pg_gen = 1;
 	pgt.pg_count = count;
 	pgt.pg_free = 1;
@@ -212,7 +213,7 @@ static int init_pgtbl(int pg_fd)
 	pge.pg_count = 1;
 	rc = write(pg_fd, &pge, sizeof(pge));
 	if (rc != sizeof(pge))
-		return errno;
+		return -1;
 
 	/* Initialize the free entry */
 	pge.pg_flags = 0;
@@ -220,14 +221,14 @@ static int init_pgtbl(int pg_fd)
 	pge.pg_count = --count;
 	rc = write(pg_fd, &pge, sizeof(pge));
 	if (rc != sizeof(pge))
-		return errno;
+		return -1;
 
 	/* Initialize the remainder of the page table */
 	memset(&pge, 0, sizeof(pge));
 	while (--count) {
 		rc = write(pg_fd, &pge, sizeof(pge));
 		if (rc != sizeof(pge))
-			return errno;
+			return -1;
 	}
 
 	return 0;
@@ -332,6 +333,7 @@ static int count_matches(struct ods_rbn *rbn, void *arg, int l)
 }
 #endif
 
+__attribute__((unused))
 static void lsos_map_print(ods_lsos_t ods)
 {
 	struct ods_rbn *rbn;
@@ -1285,23 +1287,21 @@ static int __ods_create(const char *path, int o_mode)
 	struct stat sb;
 	int pg_fd = -1;
 	int dat_fd = -1;
-	int rc;
 
 	/* Check if the data file already exists */
 	sprintf(tmp_path, "%s%s", path, LSOS_OBJ_SUFFIX);
-	rc = stat(tmp_path, &sb);
-	if ((rc < 0 && errno != ENOENT) || (!rc))
-		return (rc ? errno : EEXIST);
+	if (0 == stat(tmp_path, &sb))
+		return (errno = EEXIST);
 
 	/* Check if the page file already exists */
 	sprintf(tmp_path, "%s%s", path, LSOS_PGTBL_SUFFIX);
-	rc = stat(tmp_path, &sb);
-	if (rc < 0 && errno != ENOENT)
-		return errno;
+	if (0 == stat(tmp_path, &sb))
+		return (errno = EEXIST);
 
 	/* Create the data file */
 	sprintf(tmp_path, "%s%s", path, LSOS_OBJ_SUFFIX);
 	dat_fd = creat(tmp_path, o_mode);
+
 	if (dat_fd < 0)
 		return errno;
 
@@ -1311,16 +1311,14 @@ static int __ods_create(const char *path, int o_mode)
 	if (pg_fd < 0)
 		goto out;
 
-	rc = init_pgtbl(pg_fd);
-	if (rc)
-		goto out;
+	(void)init_pgtbl(pg_fd);
 
  out:
 	if (dat_fd >= 0)
 		close(dat_fd);
 	if (pg_fd >= 0)
 		close(pg_fd);
-	return rc;
+	return errno;
 }
 
 static int ods_lsos_destroy(ods_t ods)
@@ -2299,10 +2297,9 @@ ods_t ods_lsos_open(const char *path, ods_perm_t o_perm, int o_mode)
 	int rc;
 
 	ods = calloc(1, sizeof *ods);
-	if (!ods) {
-		errno = ENOMEM;
+	if (!ods)
 		return NULL;
-	}
+
 	ods->base.o_perm = o_perm;
 	ods->base.be_type = ODS_BE_LSOS;
 	ods->base.begin_x = ods_lsos_begin;
@@ -2345,26 +2342,9 @@ ods_t ods_lsos_open(const char *path, ods_perm_t o_perm, int o_mode)
 	ods->base.get = ods_lsos_get;
 	ods->base.set = ods_lsos_set;
 
-	/* Take the ods file lock */
-	char *dir = strdup(path);
-	if (!dir)
-		return NULL;
-	char *base = strdup(path);
-	if (!base)
-		return NULL;
-	sprintf(tmp_path, "%s/.%s.lock", dirname((char *)dir), basename((char *)base));
-	free(dir);
-	free(base);
-	mode_t oumask = umask(0);
-	lock_fd = open(tmp_path, O_RDWR | O_CREAT, 0666);
-	umask(oumask);
+	lock_fd = ods_lock_file(path);
 	if (lock_fd < 0)
-		return NULL;
-	rc = flock(lock_fd, LOCK_EX);
-	if (rc) {
-		close(lock_fd);
-		return NULL;
-	}
+		goto err;
 
 	/* Open the data file */
 	sprintf(tmp_path, "%s%s", path, LSOS_OBJ_SUFFIX);
@@ -2394,8 +2374,7 @@ ods_t ods_lsos_open(const char *path, ods_perm_t o_perm, int o_mode)
 	if (!ods->base.path)
 		goto err;
 
-	rc = fstat(ods->pg_fd, &sb);
-	if (rc)
+	if (fstat(ods->pg_fd, &sb))
 		goto err;
 	ods->pg_sz = sb.st_size;
 	if (!pgt_map(ods))
@@ -2417,6 +2396,5 @@ ods_t ods_lsos_open(const char *path, ods_perm_t o_perm, int o_mode)
 		close(data_fd);
 	free(ods);
 	close(lock_fd);
-	errno = rc;
 	return NULL;
 }

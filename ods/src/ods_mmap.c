@@ -1105,15 +1105,13 @@ static int __ods_create(const char *path, int o_mode)
 
 	/* Check if the obj file already exists */
 	sprintf(tmp_path, "%s%s", path, ODS_OBJ_SUFFIX);
-	rc = stat(tmp_path, &sb);
-	if ((rc < 0 && errno != ENOENT) || (!rc))
-		return (rc ? errno : EEXIST);
+	if (0 == stat(tmp_path, &sb))
+		return EEXIST;
 
 	/* Check if the page file already exists */
 	sprintf(tmp_path, "%s%s", path, ODS_PGTBL_SUFFIX);
-	rc = stat(tmp_path, &sb);
-	if (rc < 0 && errno != ENOENT)
-		return errno;
+	if (0 == stat(tmp_path, &sb))
+		return EEXIST;
 
 	/* Create the object file */
 	sprintf(tmp_path, "%s%s", path, ODS_OBJ_SUFFIX);
@@ -2008,7 +2006,6 @@ ods_t ods_mmap_open(const char *path, ods_perm_t o_perm, int o_mode)
 	int obj_fd = -1;
 	int pg_fd = -1;
 	int lock_fd = -1;
-	int rc;
 
 	ods = calloc(1, sizeof *ods);
 	if (!ods) {
@@ -2058,35 +2055,16 @@ ods_t ods_mmap_open(const char *path, ods_perm_t o_perm, int o_mode)
 	ods->base.set = ods_mmap_set;
 
 	/* Take the ods file lock */
-	char *dir = strdup(path);
-	if (!dir)
-		return NULL;
-	char *base = strdup(path);
-	if (!base)
-		return NULL;
-	sprintf(tmp_path, "%s/.%s.lock", dirname((char *)dir),
-		basename((char *)base));
-	free(dir);
-	free(base);
-	mode_t oumask = umask(0);
-	lock_fd = open(tmp_path, O_RDWR | O_CREAT, 0666);
-	umask(oumask);
+	lock_fd = ods_lock_file(path);
 	if (lock_fd < 0)
-		return NULL;
-	rc = flock(lock_fd, LOCK_EX);
-	if (rc) {
-		close(lock_fd);
-		errno = rc;
-		return NULL;
-	}
+		goto err;
 
 	/* Open the obj file */
 	sprintf(tmp_path, "%s%s", path, ODS_OBJ_SUFFIX);
 	obj_fd = open(tmp_path, O_RDWR);
 	if (obj_fd < 0) {
 		if (ods->base.o_perm & ODS_PERM_CREAT) {
-			rc = __ods_create(path, o_mode);
-			if (rc)
+			if (__ods_create(path, o_mode))
 				goto err;
 			obj_fd = open(tmp_path, O_RDWR);
 			if (obj_fd < 0)
@@ -2108,8 +2086,7 @@ ods_t ods_mmap_open(const char *path, ods_perm_t o_perm, int o_mode)
 	if (!ods->base.path)
 		goto err;
 
-	rc = fstat(ods->obj_fd, &sb);
-	if (rc)
+	if (fstat(ods->obj_fd, &sb))
 		goto err;
 	if (sb.st_size < ODS_OBJ_MIN_SZ)
 		goto err;
@@ -2118,12 +2095,10 @@ ods_t ods_mmap_open(const char *path, ods_perm_t o_perm, int o_mode)
 	 * Save the obj and page file sizes in the ODS, so that
 	 * ods_extend will not require a map until after resizing
 	 */
-	rc = fstat(ods->obj_fd, &sb);
-	if (rc)
+	if (fstat(ods->obj_fd, &sb))
 		goto err;
 	ods->obj_sz = sb.st_size;
-	rc = fstat(ods->pg_fd, &sb);
-	if (rc)
+	if (fstat(ods->pg_fd, &sb))
 		goto err;
 	ods->pg_sz = sb.st_size;
 	if (!pgt_map(ods))
@@ -2138,7 +2113,6 @@ ods_t ods_mmap_open(const char *path, ods_perm_t o_perm, int o_mode)
 
  err:
 	close(lock_fd);
-	rc = errno;
 	if (ods->base.path)
 		free(ods->base.path);
 	if (pg_fd >= 0)
@@ -2146,7 +2120,6 @@ ods_t ods_mmap_open(const char *path, ods_perm_t o_perm, int o_mode)
 	if (obj_fd >= 0)
 		close(obj_fd);
 	free(ods);
-	errno = rc;
 	return NULL;
 }
 
