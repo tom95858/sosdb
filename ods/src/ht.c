@@ -56,6 +56,8 @@
 
 static void delete_entry(ht_t t, ods_obj_t ent, int64_t bkt);
 
+#define _HT_DEBUG_ 0
+
 /* #define HT_DEBUG */
 #pragma GCC diagnostic ignored "-Wstrict-aliasing"
 
@@ -125,13 +127,12 @@ static void print_info(ods_idx_t idx, FILE *fp)
 	free(counts);
 }
 
-#if 1
+#if _HT_DEBUG_
 int verify = 0;
 static int ht_verify(ht_t t)
 {
        int rc = 0;
        int bkt;
-       int64_t c;
        ods_key_t entry_key;
        ods_obj_t ent;
        ods_ref_t ref;
@@ -144,7 +145,7 @@ static int ht_verify(ht_t t)
                                rc = -bkt;
                                printf("Bucket %d ref %p is "
                                       "missing a key.\n",
-                                      bkt, ref);
+                                      bkt, (void )ref);
                                assert(0);
                                ods_obj_put(ent);
                                goto out;
