@@ -499,7 +499,7 @@ int64_t __sos_schema_name_cmp(void *a, const void *b, void *);
 int64_t __sos_schema_id_cmp(void *a, const void *b, void *);
 void __sos_schema_reset(sos_t sos);
 int __sos_open_partitions(sos_t sos, char *tmp_path, uid_t uid, gid_t gid, int acc);
-int __sos_make_all_dir(const char *inp_path, mode_t omode);
+int __sos_make_all_dir(const char *inp_path, uid_t uid, gid_t gid, mode_t omode);
 sos_part_t __sos_container_part_find(sos_t sos, const char *name);
 #define MAX_JOIN_ATTRS 8
 ods_key_comp_t __sos_next_key_comp(ods_key_comp_t comp);
@@ -511,8 +511,7 @@ int __sos_value_is_min(sos_value_t v);
 void __sos_init_array_values(sos_schema_t schema, sos_obj_t obj);
 size_t __sos_obj_array_size(sos_obj_t obj);
 size_t __sos_obj_total_size(sos_obj_t obj);
-sos_part_t __sos_part_find_by_uuid(sos_t sos, const uuid_t uuid);
-sos_part_t __sos_part_find_by_ods(sos_t sos, ods_t ods);
+sos_part_t __sos_part_by_uuid(sos_t sos, const uuid_t uuid);
 ods_idx_t __sos_idx_find(sos_index_t index, sos_obj_t obj);
 
 extern FILE *__ods_log_fp;

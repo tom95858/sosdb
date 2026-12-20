@@ -212,57 +212,59 @@ int sos_obj_ref_from_str(sos_obj_ref_t ref, const char *value, char **endptr)
  * - sos_container_lock_cleanup() - Release locks held by no process
  */
 
-/* This function effectively implements 'mkdir -p' */
-int __sos_make_all_dir(const char *inp_path, mode_t omode)
+int __sos_make_all_dir(const char *inp_path, uid_t uid, gid_t gid, mode_t omode)
 {
 	struct stat sb;
 	mode_t oumask;
-	int last, retval;
-	char *p, *path;
-
-	p = path = strdup(inp_path);
-	if (!p) {
-		errno = ENOMEM;
-		return 1;
-	}
+	int retval, rc;
 
 	oumask = 0;
 	retval = 0;
-	if (p[0] == '/')
-		++p;
-
 	oumask = umask(0);
-	for (last = 0; !last ; ++p) {
-		if (p[0] == '\0')
-			last = 1;
-		else if (p[0] != '/')
-			continue;
-		*p = '\0';
-		if (!last && p[1] == '\0')
-			last = 1;
-		if (mkdir(path, omode) < 0) {
-			if (errno == EEXIST || errno == EISDIR) {
-				if (stat(path, &sb) < 0) {
-					retval = 1;
-					break;
-				} else if (!S_ISDIR(sb.st_mode)) {
-					if (last)
-						errno = EEXIST;
-					else
-						errno = ENOTDIR;
-					retval = 1;
-					break;
-				}
-			} else {
-				retval = 1;
-				break;
-			}
+
+	if (stat(inp_path, &sb) == 0) {
+		if (!S_ISDIR(sb.st_mode)) {
+			fprintf(stdout,
+				"Error: path: %s, uid: %u, gid: %u already "
+				"exists and is NOT a directory\n",
+				inp_path, sb.st_uid, sb.st_gid);
+			retval = 1;
+			errno = ENOTDIR;
+			goto out;
 		}
-		if (!last)
-			*p = '/';
+		fprintf(stdout, "Warn : existing dir: %s, uid: %u, gid: %u\n",
+			inp_path, sb.st_uid, sb.st_gid);
+		retval = 0;
+		goto out;
 	}
+
+	if (mkdir(inp_path, omode) < 0) {
+		fprintf(stdout,
+			"Error %d making dir: %s, uid: %u, gid: %u\n",
+			errno, inp_path, sb.st_uid, sb.st_gid);
+		retval = 1;
+		goto out;
+	}
+	rc = chown(inp_path, sb.st_uid, sb.st_gid);
+	if (rc < 0) {
+		fprintf(stdout,
+			"Error %d chowning dir: %s, uid: %u, gid: %u\n",
+			errno, inp_path, sb.st_uid, sb.st_gid);
+		retval = 1;
+		goto out;
+	}
+	rc = stat(inp_path, &sb);
+	if (rc < 0) {
+		fprintf(stdout,
+			"Error %d, unexpected failure stat'ing new directory %s.\n",
+			errno, inp_path);
+		retval = 1;
+		goto out;
+	}
+	fprintf(stdout, "New path: %s, uid: %u, gid: %u\n",
+		inp_path, sb.st_uid, sb.st_gid);
+ out:
 	(void)umask(oumask);
-	free(path);
 	return retval;
 }
 
@@ -310,7 +312,9 @@ int sos_container_new(const char *path, int o_mode)
 }
 
 /* Must be called holding the SOS container file lock */
-static int __sos_container_new(const char *path, sos_perm_t *p_perm, int o_mode)
+static int __sos_container_new(const char *path,
+			       uid_t uid, gid_t gid,
+			       sos_perm_t *p_perm, int o_mode)
 {
 	char tmp_path[PATH_MAX];
 	char real_path[PATH_MAX];
@@ -340,11 +344,12 @@ static int __sos_container_new(const char *path, sos_perm_t *p_perm, int o_mode)
 	if (x_mode & (S_IWOTH | S_IROTH))
 		x_mode |= S_IXOTH;
 
-	rc = __sos_make_all_dir(path, x_mode);
+	rc = __sos_make_all_dir(path, uid, gid, x_mode);
 	if (rc) {
 		rc = errno;
 		goto err_0;
 	}
+
 	path = realpath(path, real_path);
 	if (!path) {
 		rc = errno;
@@ -798,6 +803,9 @@ static void free_sos(sos_t sos, sos_commit_t flags)
 	sos_obj_t obj;
 	int inuse_count = 0;
 
+	if (!sos)
+		return;
+
 	/* There should be no objects on the active list */
 	if (!LIST_EMPTY(&sos->obj_list)) {
 		LIST_FOREACH(obj, &sos->obj_list, entry) {
@@ -877,15 +885,53 @@ static int is_supported_version(uint64_t v1, uint64_t v2)
 	return 0;
 }
 
+/*
+ * Take a lock named dirname(path) '/.' basename(path) '.lock'
+ *
+ * For example, '/tmp/a/b/c/name' becomes '/tmp/a/b/c/.name.lock'
+ */
 /**
  * \brief Open a Container
  *
  * Open a SOS container. If successfull, the <tt>c</tt> parameter will
  * contain a valid \c sos_t handle on exit.
  *
+ * The parameters depend on the permission flags. If SOS_PERM_CREAT is
+ * included in the permission parameter, the \c mode creation mask follows the
+ * \c o_perm parameter. If SOS_PERM_USER is specified, the next parameters are
+ * \c uid and \c gid, otherwise these effective user and group id are used. if
+ * SOS_PERM_USER is not specified the uid:gid specified in the call are ignored.
+ *
+ * The valid calling sequences are therefore:
+ *
+ *   1. sos_container_open(path_arg, o_perm=xx);
+ *        Open the container as RW or RO. If not present, it is not
+ *        created. Any parameters in the call following \c o_perm are ignored.
+ *
+ *   2. sos_container_open(path_arg, xx|SOS_PERM_USER,
+ *                                   uid, gid);
+ *        Open the container as allowed by the uid/gid parameters. If access
+ *        is allowed, the container is opened, if not the request fails.
+ *
+ *   3. sos_container_open(path_arg, o_perm =xx|SOS_PERM_CREAT,
+ *                                   mode);
+ *        Open the container. If it does not exist, create all files in the
+ *        container with the access rights as specified by the \c mode
+ *        parameter. The user and group ownership is obtained from geteuid(),
+ *        and getegid() respectively. Any parameters following \c mode in the
+ *        call are ignored.
+ *
+ *   3. sos_container_open(path_arg, o_perm =xx|SOS_PERM_CREAT|SOS_PERM_USER
+ *                                   mode, uid, gid);
+ *        Open/create the container as specified by 3. above. The user and group
+ *        ownership, however, are obtained from the uid, and gid parameters.
+ *
+ * In all cases, if SOS_PERM_USER is not used, the geteuid(), and getegid() are
+ * used for the user-id and group-id respectively.
+ *
  * \param path_arg	Pathname to the Container. If SOS_PERM_CREAT is
  *			specified all sub-directories in the path will be
- *			create.
+ *			created.
  * \param o_perm	The requested access permissions as follows:
  *	SOS_PERM_RD	Read-only access
  *	SOS_PERM_WR	Write-only access
@@ -894,22 +940,21 @@ static int is_supported_version(uint64_t v1, uint64_t v2)
  *			If this flag is specified, the \c o_mode parameter
  *			must immediately follow with the desired file
  *			permission bits. See the open() system call.
- *	SOS_PERM_USER	Open the container as a specific user/group. This
- *			flag cannot be used with the SOS_PERM_CREAT flag.
- *			If specified, the \c o_uid, and \c o_gid parameters
- *			must follow the \c o_perm parameter. This flag is
- *			useful for limiting object visibility and cannot be
- *			used with the SOS_PERM_CREAT flag.
+ *	SOS_PERM_USER	Open/create the container as a specific user/group.
+ *			If specified, the \c uid, and \c gid parameters follow
+ *			either the 'mode' parameter if SOS_PERM_CREAT is
+ *			specified, or the o_perm flag if not.
  *	SOS_BE_MMAP	Use the Memory Mapped Object Store back-end
  *	SOS_BE_LSOS	Use the Log Structured Obect Store back end
  * \param o_mode	If \c o_perm contains the SOS_PERM_CREAT flag, this option
  *			immediately follows the  \c o_perm optino. See the open()
  *			system call.
  * \param user		if \c o_perm contains the SOS_PERM_USER flag, the \c user
- *			parameter follows either the \c o_perm parameter or the
- *			\c o_mode parameter if SOS_PERM_CREAT is specified.
- * \param group		if \c o_perm contains the SOS_PERM_USER flag, the \c group
- *			parameter follows the \c user parameter.
+ *			and \c group parameters must either the \c o_perm
+ *			parameter or the \c o_mode parameter if SOS_PERM_CREAT
+ *			is  specified.
+ * \param group		See \c user.
+ *
  * \retval !NULL	The sos_t handle for the container.
  * \retval NULL		An error occured, consult errno for the reason.
  */
@@ -946,8 +991,6 @@ sos_t sos_container_open(const char *path_arg, sos_perm_t o_perm, ...)
 		}
 	}
 
-	(void)sos_container_lock_cleanup(path_arg);
-
 	if (strlen(path_arg) >= SOS_PART_PATH_LEN) {
 		errno = E2BIG;
 		return NULL;
@@ -965,48 +1008,32 @@ sos_t sos_container_open(const char *path_arg, sos_perm_t o_perm, ...)
 	} else
 		path = strdup(path_arg);
 	if (!path) {
-		errno = ENOMEM;
-		return NULL;
+		goto err;
 	}
+
+	lock_fd = ods_lock_file(path);
+	if (lock_fd < 0)
+		goto err;
+
 	sos = calloc(1, sizeof(*sos));
-	if (!sos) {
-		errno = ENOMEM;
-		free(path);
-		return NULL;
-	}
+	if (!sos)
+		goto err;
+
 	pthread_mutex_init(&sos->lock, NULL);
 	LIST_INIT(&sos->obj_list);
 	LIST_INIT(&sos->obj_free_list);
 	TAILQ_INIT(&sos->part_list);
 
-	/* Take the SOS file lock */
-	char *dir = strdup(path);
-	if (!dir)
-		return NULL;
-	char *base = strdup(path);
-	if (!base)
-		return NULL;
-	sprintf(tmp_path, "%s/.%s.lock", dirname(dir), basename(base));
-	free(dir);
-	free(base);
-	lock_fd = open(tmp_path, O_RDWR | O_CREAT, 0666);
-	if (lock_fd < 0)
-		return NULL;
-	rc = flock(lock_fd, LOCK_EX);
-	if (rc) {
-		close(lock_fd);
-		errno = rc;
-		return NULL;
-	}
-
 	/* Stat the container path to get the file mode bits */
-	sos->path = path;
+	sos->path = strdup(path);
+	if (!sos->path)
+		goto err;
 	rc = stat(sos->path, &sb);
 	if (rc) {
 		/* Check if this container exists */
 		if (errno != ENOENT)
 			goto err;
-		rc = __sos_container_new(path_arg, &o_perm, o_mode);
+		rc = __sos_container_new(path_arg, euid, egid, &o_perm, o_mode);
 		if (rc)
 			goto err;
 		need_part = 1;
@@ -1141,7 +1168,8 @@ sos_t sos_container_open(const char *path_arg, sos_perm_t o_perm, ...)
 		goto err;
 	if (need_part) {
 		snprintf(tmp_path, sizeof(tmp_path), "%s/default", path_arg);
-		rc = __sos_part_create(tmp_path, "default container partition", sos->o_perm, o_mode);
+		rc = __sos_part_create(tmp_path, "default container partition",
+				       sos->o_perm, o_mode);
 		if (rc)
 			goto err;
 		rc = sos_part_attach(sos, "default", tmp_path);
@@ -1181,10 +1209,12 @@ sos_t sos_container_open(const char *path_arg, sos_perm_t o_perm, ...)
 	if (bi_count)
 		sos_container_option_set(sos, SOS_CONT_OPT_BULK_INS,
 			atoi(bi_count), (bi_to ? atoi(bi_to) : 0));
+	free(path);
 	return sos;
 err:
 	if (iter)
 		ods_iter_delete(iter);
+	free(path);
 	free_sos(sos, SOS_COMMIT_ASYNC);
 	close(lock_fd);
 	return NULL;
@@ -1612,7 +1642,7 @@ sos_obj_t sos_obj_new_from_data(sos_schema_t schema, uint8_t *data, size_t data_
 	if (part)
 		uuid_copy(obj_ref.ref.part_uuid, SOS_PART_UDATA(part->udata_obj)->uuid);
 	obj_ref.ref.obj = ods_obj_ref(ods_obj);
- 	memcpy(&ods_obj->as.bytes[sizeof(struct sos_obj_data_s)], data, data_size);
+	memcpy(&ods_obj->as.bytes[sizeof(struct sos_obj_data_s)], data, data_size);
 	sos_obj = __sos_init_obj(schema->sos, schema, NULL, ods_obj, obj_ref);
 	if (!sos_obj)
 		goto err_1;
@@ -1808,7 +1838,7 @@ sos_obj_t sos_ref_as_obj(sos_t sos, sos_obj_ref_t ref)
 	if (ref_is_null(ref))
 		return NULL;
 
-	sos_part_t part = __sos_part_find_by_uuid(sos, ref.ref.part_uuid);
+	sos_part_t part = __sos_part_by_uuid(sos, ref.ref.part_uuid);
 	if (!part)
 		return NULL;
 	ods_obj = ods_ref_as_obj(part->obj_ods, ref.ref.obj);
@@ -2130,4 +2160,3 @@ static void __attribute__ ((destructor)) sos_lib_term(void)
 }
 
 /** @} */
-
