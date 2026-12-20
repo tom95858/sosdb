@@ -4,9 +4,9 @@ AM_SILENT_RULES([yes])
 AC_CONFIG_SRCDIR([rpc/sosapi.x])
 AC_CONFIG_MACRO_DIR([m4])
 AC_CONFIG_AUX_DIR(config)
-AM_CONFIG_HEADER(config.h)
-AM_INIT_AUTOMAKE([foreign tar-pax silent-rules])
-AM_PROG_LIBTOOL
+AC_CONFIG_HEADERS([config.h])
+AM_INIT_AUTOMAKE([foreign tar-pax silent-rules subdir-objects])
+LT_INIT
 
 COMMIT_ID="$(git rev-parse HEAD 2>/dev/null)"
 if test -z "$COMMIT_ID"; then
@@ -23,11 +23,11 @@ AC_PROG_CC
 AC_ARG_VAR([BISON], [bison command])
 AC_CHECK_PROG([BISON], [bison], [bison], [no])
 AS_IF([test "x$BISON" = "xno"], [AC_MSG_ERROR([You need to install bison to build DSOS])])
-AC_PROG_LEX
+AC_PROG_LEX([noyywrap])
 AS_IF([test "x$LEX" != "xflex"], [AC_MSG_ERROR([You need to install flex to build SOS])])
 
 AX_LIB_READLINE
-if test "$ax_cv_lib_readline" == "no"; then
+if test "$ax_cv_lib_readline" = "no"; then
    AC_MSG_ERROR("You need to install libreadline to build SOS")
 fi
 
@@ -83,7 +83,6 @@ AC_SUBST(prefix)
 AC_SUBST(distdir)
 
 
-AC_PROG_LIBTOOL
 AC_HEADER_DIRENT
 AC_PREFIX_DEFAULT(/usr)
 AC_CHECK_HEADERS([arpa/inet.h fcntl.h libintl.h limits.h locale.h netdb.h netinet/in.h stddef.h stdint.h stdlib.h string.h sys/ioctl.h sys/param.h sys/socket.h sys/time.h syslog.h unistd.h features.h])

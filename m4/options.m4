@@ -19,7 +19,7 @@ AC_ARG_ENABLE($1, [  --enable-$1     Enable the $1 module],
 			echo $1 module is enabled
                 fi
         ])
-AM_CONDITIONAL([$2], [test "$enable_$2" == "yes"])
+AM_CONDITIONAL([$2], [test "$enable_$2" = "yes"])
 ])
 
 dnl SYNOPSIS: OPTION_WITH([name], [VAR_BASE_NAME])
