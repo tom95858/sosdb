@@ -25,4 +25,12 @@ struct dsosd_conn *dsosd_conn_current(void);
 typedef void (*dsosd_conn_close_fn)(void *arg);
 int dsosd_conn_on_close(struct dsosd_conn *conn, dsosd_conn_close_fn fn, void *arg);
 
+void dsosd_port_set(int port);
+void dsosd_host_id_set(const char *host_id);
+void dsosd_dir_path_set(const char *dir_path);
+
+int dsosd_port_get(void);
+const char *dsosd_host_id_get(void);
+const char *dsosd_dir_path_get(void);
+
 #endif

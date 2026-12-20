@@ -79,8 +79,8 @@ static void read_directory(void)
 
 static void __read_directory(void)
 {
-	const char *path = getenv("DSOSD_DIRECTORY");
-	const char *server_id = getenv("DSOSD_SERVER_ID");
+	const char *path = dsosd_dir_path_get();
+	const char *server_id = dsosd_host_id_get();
 	char hostname[PATH_MAX];
 	json_t *dir, *entry;
 	json_t *server;
@@ -123,6 +123,8 @@ static void __read_directory(void)
 		       server_id, json_typeof(server));
 		goto out;
 	}
+	printf("%-32s %-s\n", "Container Name", "Path");
+	printf("%s %s\n", "--------------------------------", "--------------------------------");
 	const char *name;
 	json_object_foreach(server, name, entry) {
 		if (!json_is_string(entry)) {
@@ -143,6 +145,7 @@ static void __read_directory(void)
 			assert(0 == "Memory allocation failure.");
 		ods_rbn_init(&dir_entry->rbn, dir_entry->name);
 		ods_rbt_ins(&dir_tree, &dir_entry->rbn);
+		printf("%-32s %s\n", dir_entry->name, dir_entry->path);
 	}
  out:
 	json_decref(dir);
@@ -409,6 +412,26 @@ static void conn_close_session(void *arg)
 	put_client(client);
 }
 
+static int polish_mask(int mask)
+{
+	/* Turn off garbage bits */
+	mask = mask & 0666;
+
+	/* Check that read/write remain */
+	if (!mask) {
+		return -1;
+	} else {
+		/* read must include write, and write must include read */
+		if (mask & 0600)
+			mask |= 0600;
+		if (mask & 060)
+			mask |= 060;
+		if (mask & 06)
+			mask |= 06;
+	}
+	return mask;
+}
+
 bool_t
 open_1_svc(char *path, int perm, int mode, dsos_open_res *res,  struct svc_req *req)
 {
@@ -441,20 +464,34 @@ open_1_svc(char *path, int perm, int mode, dsos_open_res *res,  struct svc_req *
 		svcerr_weakauth(req->rq_xprt);
 		return FALSE;
 	}
+	/* If the container is being created, validate the mode bits */
+	if (perm & SOS_PERM_CREAT) {
+		int emode = mode;
+		mode = polish_mask(mode);
+		if (mode < 0) {
+			res->error = EINVAL;
+			snprintf(err_msg, sizeof(err_msg),
+				 "Error %d the create mode '%o' specified "
+				 "is invalid",
+				 res->error, emode);
+			res->dsos_open_res_u.error_msg = strdup(err_msg);
+			return TRUE;
+		}
+	}
 	if (euid != 0 || egid != 0) {
 		/* Create/open the container as a particular user.group */
 		perm |= SOS_PERM_USER;
-		if (perm & SOS_PERM_CREAT) {
-			sos = sos_container_open(path, perm, mode, euid, egid);
-		} else {
-			sos = sos_container_open(path, perm, euid, egid);
-		}
-	} else {
-		sos = sos_container_open(path, perm, mode);
 	}
+	if (perm & SOS_PERM_CREAT) {
+		sos = sos_container_open(path, perm, mode, euid, egid);
+	} else {
+		sos = sos_container_open(path, perm, euid, egid);
+	}
+
 	if (!sos) {
 		res->error = errno;
-		snprintf(err_msg, sizeof(err_msg), "Error %d opening the container", errno);
+		snprintf(err_msg, sizeof(err_msg),
+			 "Error %d opening the container", errno);
 		res->dsos_open_res_u.error_msg = strdup(err_msg);
 		return TRUE;
 	}

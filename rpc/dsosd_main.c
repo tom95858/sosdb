@@ -36,6 +36,7 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <getopt.h>
 #include <rpc/rpc.h>
 #include <rpc/pmap_clnt.h>
 #include "sosapi.h"
@@ -233,16 +234,48 @@ static void stop_handler(int sig)
 	stop_requested = 1;
 }
 
+/*
+ * Command line options take precedence over environment variables.
+ *
+ * -d DIR_FILE (env var "DSOSD__DIRECTORY")
+ * -p PORT_NO (env var "DSOSD_PORT")
+ */
+#define SHORT_OPTS "h:p:d:"
+struct option options[] = {
+	{ "host",	required_argument, 0, 'h' },
+	{ "port",	required_argument, 0, 'p' },
+	{ "dir",	required_argument, 0, 'd' },
+};
+
+int usage(int argc, char *argv[])
+{
+	printf("dsosd [-d DIr_FILE] [-p PORT_NO]\n"
+	       "   -d DIR_PATH  Path to a JSON file containing a map of\n"
+	       "                container names to local filesystem\n"
+	       "                paths.\n"
+	       "   -h HOST_ID   A name identifying this host/daemon. It\n"
+	       "                is used to identify which stanza in\n"
+	       "                directory file applies to this daemon\n"
+	       "                instance.\n"
+	       "   -p PORT_NO   The TCP4 port number to listen on. If not\n"
+	       "                specified, svc_register() will be used to\n"
+	       "                determine the port number which requires\n"
+	       "                root priviledge\n");
+
+	exit(1);
+}
+
 int main(int argc, char **argv)
 {
 	struct sigaction sa;
 	sigset_t stop_set, run_mask;
 	SVCXPRT *udp, *tcp;
 	struct pollfd pfd[2];
-	const char *port_str = getenv("DSOSD_PORT");
-	int port = port_str ? atoi(port_str) : 0;
+	const char *port_s;
+	const char *dir_path_s;
+	const char *host_id_s;
 	int tcp_fd = RPC_ANYSOCK;
-	int rc, i;
+	int rc, i, c;
 
 	signal(SIGPIPE, SIG_IGN);
 
@@ -261,7 +294,37 @@ int main(int argc, char **argv)
 	sigaction(SIGTERM, &sa, NULL);
 	sigaction(SIGINT, &sa, NULL);
 
-	if (port) {
+	while ((c = getopt_long(argc, argv, SHORT_OPTS, options, NULL)) > 0) {
+		switch (c) {
+		case 'h':
+			dsosd_host_id_set(optarg);
+			break;
+		case 'p':
+			int port = atoi(optarg);
+			if (port < 1025) {
+				fprintf(stderr,
+					"Invalid port number, '%s', specified. Must be "
+					"between 1025 and 65536\n",
+					optarg);
+				exit(2);
+			}
+			dsosd_port_set(port);
+			break;
+		case 'd':
+			dsosd_dir_path_set(optarg);
+			break;
+		case '?':
+		default:
+			usage(argc, argv);
+			break;
+		}
+	}
+	printf("%-16s: %s\n", "Host ID", dsosd_host_id_get());
+	printf("%-16s: %d\n", "Host Port", dsosd_port_get());
+	printf("%-16s: %s\n", "Directory Path", dsosd_dir_path_get());
+
+	int port = dsosd_port_get();
+	if (port > 0) {
 		tcp_fd = tcp_listen_socket(port);
 		if (tcp_fd < 0) {
 			fprintf(stderr, "dsosd: cannot listen on TCP port %d: %s\n",
@@ -274,7 +337,7 @@ int main(int argc, char **argv)
 	}
 
 	udp = NULL;
-	if (!port) {
+	if (port < 0) {
 		udp = svcudp_create(RPC_ANYSOCK);
 		if (udp == NULL) {
 			fprintf(stderr, "dsosd: cannot create udp service.\n");
@@ -283,8 +346,10 @@ int main(int argc, char **argv)
 		for (i = 0; i < DSOS_VERSION_COUNT; i++) {
 			if (!svc_register(udp, SOSDB, dsos_versions[i].vers,
 					  dsos_versions[i].dispatch, IPPROTO_UDP)) {
-				fprintf(stderr, "dsosd: unable to register "
-					"(SOSDB, %d, udp).\n", (int)dsos_versions[i].vers);
+				fprintf(stderr,
+					"dsosd: error %d attempting to register "
+					"(SOSDB, %d, udp).\n",
+					errno, (int)dsos_versions[i].vers);
 				exit(1);
 			}
 		}
@@ -299,7 +364,7 @@ int main(int argc, char **argv)
 		if (svc_register(tcp, SOSDB, dsos_versions[i].vers,
 				 dsos_versions[i].dispatch, IPPROTO_TCP))
 			continue;
-		if (!port) {
+		if (port < 0) {
 			fprintf(stderr, "dsosd: unable to register (SOSDB, %d, tcp).\n",
 				(int)dsos_versions[i].vers);
 			exit(1);

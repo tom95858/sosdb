@@ -1,3 +1,5 @@
+#include <sys/utsname.h>
+#include <unistd.h>
 #include <sos/sos.h>
 #include <errno.h>
 #include <assert.h>
@@ -275,4 +277,70 @@ enomem:
 	free(dst->name);
 	free(dst->desc);
 	return ENOMEM;
+}
+
+static int   __svc_port;
+static char *__svc_dir_path;
+static char *__svc_host_id;
+
+void dsosd_port_set(int port)
+{
+	__svc_port = port;
+}
+
+void dsosd_host_id_set(const char *host_id)
+{
+	free(__svc_host_id);
+	__svc_host_id = strdup(host_id);
+	assert(__svc_host_id);
+}
+
+void dsosd_dir_path_set(const char *dir_path)
+{
+	free(__svc_dir_path);
+	__svc_dir_path = strdup(dir_path);
+	assert(__svc_dir_path);
+}
+
+int dsosd_port_get(void)
+{
+	return __svc_port;
+}
+
+const char *dsosd_host_id_get(void)
+{
+	return __svc_host_id;
+}
+
+const char *dsosd_dir_path_get(void)
+{
+	return __svc_dir_path;
+}
+
+static void __attribute__ ((constructor)) ev_init(void)
+{
+	char *env;
+	struct utsname utsb;
+
+	/* The JSON container-name --> local-path map */
+	env = getenv("DSOSD_DIRECTORY");
+	if (env) {
+		dsosd_dir_path_set(env);
+	} else {
+		dsosd_dir_path_set(getcwd(NULL, 0));
+	}
+
+	/* -1 indicates use svc_register()/bind */
+	env = getenv("DSOSD_PORT");
+	if (env)
+		dsosd_port_set(atoi(env));
+
+	env = getenv("HOSTNAME");
+	if (env) {
+		dsosd_host_id_set(env);
+	} else {
+		if (uname(&utsb))
+			assert(0 == "uname() failed.");
+		dsosd_host_id_set(utsb.nodename);
+	}
 }
