@@ -1,0 +1,14 @@
+*.in
+build/
+config/
+configure
+cscope.files
+cscope.out
+rpc/sosapi_clnt.c
+rpc/sosapi_svc.c
+rpc/sosapi_xdr.c
+aclocal.m4
+autom4te.cache/
+test/
+
+
