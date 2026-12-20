@@ -71,6 +71,7 @@
 #include <errno.h>
 #include <assert.h>
 #include <pthread.h>
+#include <libgen.h>
 #include <ods/ods.h>
 #include <ods/ods_rbt.h>
 #include "config.h"
@@ -93,6 +94,40 @@ int __ods_debug = 0;
 struct ods_version_s ods_version(ods_t ods)
 {
 	return ods->version(ods);
+}
+
+int ods_lock_file(const char *path)
+{
+	int rc, lock_fd;
+	char *dir = NULL;
+	char *base = NULL;
+	char tmp_path[PATH_MAX];
+
+	dir = strdup(path);
+	if (!dir)
+		goto err;
+
+	base = strdup(path);
+	if (!base)
+		goto err;
+
+	sprintf(tmp_path, "%s/.%s.lock", dirname(dir), basename(base));
+	lock_fd = open(tmp_path, O_RDWR | O_CREAT, 0666);
+	if (lock_fd < 0)
+		goto err;
+
+	rc = flock(lock_fd, LOCK_EX);
+	if (rc) {
+		close(lock_fd);
+		goto err;
+	}
+	free(dir);
+	free(base);
+	return lock_fd;
+err:
+	free(dir);
+	free(base);
+	return -1;
 }
 
 size_t ods_lock_count(ods_t ods)

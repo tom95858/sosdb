@@ -697,6 +697,8 @@ int ods_lock_info(const char *path, FILE *fp);
  */
 int ods_lock_cleanup(const char *path);
 
+int ods_lock_file(const char *path);
+
 /**
  * \brief Print debug information about the repository
  * \param ods The ODS handle
