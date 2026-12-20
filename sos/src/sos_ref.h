@@ -24,6 +24,8 @@ static inline void sos_ref_stack_dump(FILE *f)
 {
 	int i, trace_size;
 	char **trace = sos_ref_stack_trace(&trace_size);
+	if (!f)
+		f = stdout;
 	for (i = 1; i < trace_size; i++)
 		fprintf(f, "\t%s\n", trace[i]);
 }
@@ -160,6 +162,8 @@ static void sos_ref_dump_no_lock(sos_ref_t r, const char *name, FILE *f)
 {
 #ifdef _SOS_REF_TRACK_
 	sos_ref_inst_t inst;
+	if (!f)
+		f = stdout;
 	fprintf(f, "... %s: ref %p free_fn %p free_arg %p ...\n",
 		name, r, r->free_fn, r->free_arg);
 	fprintf(f,
