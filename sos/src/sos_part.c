@@ -167,7 +167,7 @@
  *      1636055168         ACTIVE         0     0 rw-rw-rw-         254B  today's data                         /secondaryStorage/partitions/1636055168
  *      ------------------ ---------- ----- ----- ------------ ---------- ------------------------------------ --------------------
  *
- * All objects in the today partition are now available to be queried
+ * All objects in partition are available to be queried
  * from the backupContainer.
  *
  * There are API for manipulating Partitions from a program. In
@@ -294,7 +294,7 @@ int __sos_part_create(const char *part_path, const char *part_desc,
 	rc = stat(part_path, &sb);
 	if (rc == 0)
 		return EEXIST;
-	rc = __sos_make_all_dir(part_path, o_mode
+	rc = __sos_make_all_dir(part_path, euid, egid, o_mode
 				| (o_mode & S_IRUSR ? S_IXUSR : 0)
 				| (o_mode & S_IRGRP ? S_IXGRP : 0));
 	if (rc)
@@ -545,6 +545,7 @@ sos_part_t sos_part_open(const char *path, int o_perm, ...)
 	}
 	if (o_perm & SOS_PERM_CREAT)
 		ods_commit(part->obj_ods, ODS_COMMIT_SYNC);
+	sos_part_get(part);
 	return part;
 }
 
@@ -623,34 +624,17 @@ static int __make_part_primary(sos_t sos, sos_part_t part)
 	return 0;
 }
 
-sos_part_t __sos_part_find_by_ods(sos_t sos, ods_t ods)
+sos_part_t __sos_part_by_uuid(sos_t sos, const uuid_t uuid)
 {
 	sos_part_t part;
 	TAILQ_FOREACH(part, &sos->part_list, entry) {
-		if (ods == part->obj_ods)
-			goto out;
-	}
-	part = NULL;
- out:
-	return part;
-}
-
-sos_part_t __sos_part_find_by_uuid(sos_t sos, const uuid_t uuid)
-{
-	sos_part_t part;
-	sos_part_iter_t iter = sos_part_iter_new(sos);
-	if (!iter)
-		return NULL;
-
-	for (part = __sos_part_first(iter); part; part = __sos_part_next(iter)) {
 		if (0 == uuid_compare(uuid, SOS_PART_UDATA(part->udata_obj)->uuid))
 			goto out;
-		sos_part_put(part);
 	}
 	errno = ENOENT;
  out:
-	sos_part_iter_free(iter);
-	/* holding an 'application' reference from the iterator */
+	if (part)
+		sos_part_get(part);
 	return part;
 }
 
@@ -1162,9 +1146,9 @@ static sos_part_t __sos_part_by_name(sos_t sos, const char *name)
 			goto out;
 	}
 	errno = ENOENT;
-	part = NULL;
  out:
-	/* holding an 'application' reference from the iterator */
+	if (part)
+		sos_part_get(part);
 	return part;
 }
 
@@ -1209,7 +1193,7 @@ sos_part_t sos_part_by_uuid(sos_t sos, const uuid_t uuid)
 {
 	sos_part_t part;
 	pthread_mutex_lock(&sos->lock);
-	part = __sos_part_find_by_uuid(sos, uuid);
+	part = __sos_part_by_uuid(sos, uuid);
 	pthread_mutex_unlock(&sos->lock);
 	return part;
 }
@@ -1304,7 +1288,7 @@ static sos_part_t __sos_part_next(sos_part_iter_t iter)
 		return NULL;
 	part = TAILQ_NEXT(iter->part, entry);
 	if (iter->part)
-		sos_ref_put(&iter->part->ref_count, "iterator");	  /* drop iterator reference */
+		sos_ref_put(&iter->part->ref_count, "iterator"); /* drop iterator reference */
 	iter->part = part;
 	if (part) {
 		sos_ref_get(&part->ref_count, "iterator"); /* iterator reference */
@@ -1478,7 +1462,7 @@ int __sos_copy_directory(const char *src_dir, const char *dst_dir)
 				errno, src_dir);
 		return errno;
 	}
-	rc = __sos_make_all_dir(dst_dir, sb.st_mode);
+	rc = __sos_make_all_dir(dst_dir, sb.st_uid, sb.st_gid, sb.st_mode);
 	if (rc) {
 		sos_error("Error %d creating the destinatio path '%s'\n",
 				errno, dst_dir);
