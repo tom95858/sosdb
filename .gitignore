@@ -9,6 +9,5 @@ rpc/sosapi_svc.c
 rpc/sosapi_xdr.c
 aclocal.m4
 autom4te.cache/
-test/
 
 

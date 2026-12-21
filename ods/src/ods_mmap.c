@@ -1100,7 +1100,7 @@ static int __ods_create(const char *path, int o_mode)
 	struct stat sb;
 	int obj_fd = -1;
 	int pg_fd = -1;
-	int rc;
+	int rc = 0;
 	mode_t oumask;
 
 	/* Check if the obj file already exists */
@@ -1126,16 +1126,22 @@ static int __ods_create(const char *path, int o_mode)
 	oumask = umask(0);
 	pg_fd = open(tmp_path, O_CREAT | O_WRONLY, o_mode);
 	(void)umask(oumask);
-	if (pg_fd < 0)
+	if (pg_fd < 0) {
+		rc = errno;
 		goto out;
+	}
 
 	rc = init_obj(obj_fd);
-	if (rc)
+	if (rc) {
+		rc = errno;
 		goto out;
+	}
 
 	rc = init_pgtbl(pg_fd);
-	if (rc)
+	if (rc) {
+		rc = errno;
 		goto out;
+	}
 
  out:
 	if (obj_fd >= 0)
