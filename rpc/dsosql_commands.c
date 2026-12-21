@@ -341,12 +341,14 @@ void table_footer(FILE *outp, int rec_count, struct col_list_s *col_list)
 
 static void csv_footer(FILE *outp, int rec_count, struct col_list_s *col_list)
 {
-	fprintf(outp, "# Records %d.\n", rec_count);
+	fprintf(outp, "# Records %d, Query Time %.4f\n", rec_count, query_time);
 }
 
 static void json_footer(FILE *outp, int rec_count, struct col_list_s *col_list)
 {
-	fprintf(outp, "],\n\"%s\" : %d }\n", "totalRecords", rec_count);
+	fprintf(outp, "],\n\"%s\" : %d, \"%s\" : %.4f }\n",
+		"totalRecords", rec_count,
+		"query_time", query_time);
 }
 
 ods_atomic_t records;
