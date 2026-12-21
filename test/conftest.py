@@ -297,7 +297,7 @@ def dsos_prog(dsos_cluster):
         e = _asan_env(dsos_cluster.client_env(env), os.path.join(logdir, name))
         return subprocess.Popen([path, dsos_cluster.session_file] + [str(a) for a in args],
                                 env=e, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, text=True)
+                                stderr=subprocess.STDOUT, universal_newlines=True)
 
     def run(name, *args, env=None, check=True, timeout=300):
         p = popen(name, *args, env=env)
