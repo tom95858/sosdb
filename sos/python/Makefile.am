@@ -21,8 +21,8 @@ pkgpython_PYTHON = __init__.py DataSet.py
 dist_bin_SCRIPTS = sos-db sos-part sos-schema sos-import-csv sos-monitor sos-index
 
 Sos.c: Sos.pyx Sos.pxd
-	echo PYTHON_LDFLAGS are "$(PYTHON_LDFLAGS)"
-	cython -3 --gdb --directive language_level=3 $< -o $@
+	$(AM_V_GEN)$(PYTHON) -m cython -3 --gdb --directive language_level=3 \
+		-I $(NUMPY_PXD_PATH) $< -o $@
 
 clean-local:
 	rm -f Sos.c
