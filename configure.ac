@@ -51,14 +51,15 @@ fi
 AM_CONDITIONAL([ENABLE_ASAN], [test "x$enable_asan" = xyes])
 OPTION_DEFAULT_ENABLE([python], [ENABLE_PYTHON])
 if test -z "$ENABLE_PYTHON_TRUE"; then
-	dnl check for python interpreter
-	test -n "$PYTHON" || PYTHON=
-	AM_PATH_PYTHON([3.6],,[:])
+	dnl Use the system's default Python 3 (python3 on PATH) unless the
+	dnl user names one with PYTHON=, e.g. ./configure PYTHON=python3.12.
+	dnl Everything below (headers, numpy, Cython, install dir) follows it.
+	test -n "$PYTHON" || PYTHON=python3
+	AM_PATH_PYTHON([3.6])
 	AX_PYTHON_DEVEL([>='3.6'])
 	dnl Cython < 3 expects Python's imp module, which is absent on
 	dnl newer interpreters. If importing imp fails, require Cython >= 3.0.
 	required_cython_version=0.25
-	AC_MSG_CHECKING([what minimum Cython version is required])
 	AS_IF([$PYTHON -c 'import warnings
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 try:
@@ -66,16 +67,29 @@ try:
 except ImportError:
     raise SystemExit(0)
 raise SystemExit(1)' >/dev/null 2>&1],
-		[required_cython_version=3.0],
-		[required_cython_version=0.25])
-	AC_MSG_RESULT([$required_cython_version])
- 	NUMPY_INCLUDE_PATH=$($PYTHON -c "import numpy; print(numpy.get_include())")
- 	which cython >/dev/null 2>&1 || AC_MSG_ERROR("You need to install cython when building the Python interfaces")
- 	test -n "$NUMPY_INCLUDE_PATH" || AC_MSG_ERROR("You need to install numpy when building the Python interfaces.")
- 	AC_MSG_RESULT([${NUMPY_INCLUDE_PATH}])
- 	AC_SUBST([NUMPY_INCLUDE_PATH])
+		[required_cython_version=3.0])
+	AC_MSG_CHECKING([for Cython >= $required_cython_version in $PYTHON])
+	cython_version=`$PYTHON -c 'import Cython; print(Cython.__version__)' 2>/dev/null`
+	AS_IF([test -z "$cython_version"],
+		[AC_MSG_RESULT([no])
+		 AC_MSG_ERROR([Cython is not installed for $PYTHON. Install it, or use --disable-python.])])
+	AS_IF([$PYTHON -c "import re, sys
+v = lambda s: tuple(map(int, re.match(r'(\d+)\.(\d+)', s).groups()))
+sys.exit(v('$cython_version') < v('$required_cython_version'))" >/dev/null 2>&1],
+		[AC_MSG_RESULT([$cython_version])],
+		[AC_MSG_RESULT([$cython_version, too old])
+		 AC_MSG_ERROR([$PYTHON needs Cython >= $required_cython_version.])])
+	AC_MSG_CHECKING([for numpy in $PYTHON])
+	NUMPY_INCLUDE_PATH=`$PYTHON -c "import numpy; print(numpy.get_include())" 2>/dev/null`
+	test -n "$NUMPY_INCLUDE_PATH" || AC_MSG_ERROR([numpy is not installed for $PYTHON. Install it, or use --disable-python.])
+	AC_MSG_RESULT([${NUMPY_INCLUDE_PATH}])
+	dnl Directory holding the numpy package, so that Cython cimports the
+	dnl numpy .pxd that matches these headers rather than another numpy
+	dnl it may find first on its own path.
+	NUMPY_PXD_PATH=`$PYTHON -c "import os, numpy; print(os.path.dirname(os.path.dirname(numpy.[__file__])))"`
+	AC_SUBST([NUMPY_PXD_PATH])
+	AC_SUBST([NUMPY_INCLUDE_PATH])
 fi
-AM_CONDITIONAL([HAVE_PYTHON], [test "$PYTHON" != :])
 
 distdir=${PACKAGE_NAME}-${PACKAGE_VERSION}
 AC_SUBST(ac_configure_args)

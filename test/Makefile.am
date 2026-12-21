@@ -21,7 +21,7 @@ dsos_test_select2_SOURCES = c/dsos_test_select2.c c/dtest.h
 
 EXTRA_DIST = conftest.py pytest.ini test_dsos_api.py
 
-PYTEST = python3 -m pytest
+PYTEST = $(PYTHON) -m pytest
 DSOS_MATRIX = 1:2 3:2 1:1 3:1
 PYTEST_ARGS =
 DSOS_TEST_LEAKS = 0
