@@ -626,9 +626,12 @@ int open_session(cmd_t cmd, av_list_t avl)
 	return 0;
 }
 
-static void index_header(FILE *outp, sos_attr_t index_attr, struct col_list_s *col_list)
+#define max(_a, _b) (_a > _b ? _a : _b)
+static void index_header(FILE *outp, sos_attr_t index_attr, struct col_list_s *col_list, sos_obj_t obj)
 {
 	struct col_s *col;
+	sos_schema_t schema = sos_attr_schema(index_attr);
+
 	fprintf(outp, "Index Key Column Information\n");
 	fprintf(outp, "----------------------------\n");
 	if (index_attr) {
@@ -637,7 +640,6 @@ static void index_header(FILE *outp, sos_attr_t index_attr, struct col_list_s *c
 		} else {
 			int join_idx;
 			sos_array_t join_list = sos_attr_join_list(index_attr);
-			sos_schema_t schema = sos_attr_schema(index_attr);
 			fprintf(outp, "ORDER_BY ");
 			for (join_idx = 0; join_idx < join_list->count; join_idx++) {
 				sos_attr_t join_attr = sos_schema_attr_by_id(schema,
@@ -652,26 +654,35 @@ static void index_header(FILE *outp, sos_attr_t index_attr, struct col_list_s *c
 	}
 	fprintf(outp, "\nKey Column Limit Information\n");
 	fprintf(outp, "----------------------------\n");
-	/* Print the header labels */
 
-	fprintf(outp, "     ");
+	/* Print the header labels */
+	const char *pfx = "     ";
+	char col_str_[256];
+	fprintf(outp, "%s", pfx);
 	TAILQ_FOREACH(col, col_list, entry) {
-		if (col->width > 0)
-			fprintf(outp, "%-*s ", col->width, col->name);
-		else
-			fprintf(outp, "%-s ", col->name);
+		sos_attr_t attr = sos_schema_attr_by_id(schema, col->id);
+		char *val_s = sos_obj_attr_to_str(obj, attr, col_str_, sizeof(col_str_));
+		int val_width = strlen(val_s);
+
+		val_width = max(col->width, val_width);
+		val_width = max(val_width, strlen(col->name));
+
+		fprintf(outp, "%-*s ", val_width, col->name);
 	}
 	fprintf(outp, "\n");
-	fprintf(outp, "     ");
+	fprintf(outp, "%s", pfx);
 	/* Print the header separators */
 	TAILQ_FOREACH(col, col_list, entry) {
 		int i;
-		if (col->width > 0)
-			for (i = 0; i < col->width; i++)
-				fprintf(outp, "-");
-		else
-			for (i = 0; i < strlen(col->name); i++)
-				fprintf(outp, "-");
+		sos_attr_t attr = sos_schema_attr_by_id(schema, col->id);
+		char *val_s = sos_obj_attr_to_str(obj, attr, col_str_, sizeof(col_str_));
+		int val_width = strlen(val_s);
+
+		val_width = max(col->width, val_width);
+		val_width = max(val_width, strlen(col->name));
+
+		for (i = 0; i < val_width; i++)
+			fprintf(outp, "-");
 		fprintf(outp, " ");
 	}
 	fprintf(outp, "\n");
@@ -682,36 +693,18 @@ static void index_row(FILE *outp, sos_schema_t schema, sos_obj_t obj, struct col
 	struct col_s *col;
 	int col_len;
 	sos_attr_t attr;
-	char *col_str;
-	char str[80];
+	// char *col_str;
+	char col_str_[256];
 	fprintf(outp, "%s", pfx);
 	TAILQ_FOREACH(col, col_list, entry) {
 		attr = sos_schema_attr_by_id(schema, col->id);
-		if (col->width > 0 && col->width < sizeof(str)) {
-			col_len = col->width;
-			col_str = str;
-		} else {
-			if (col->width > 0)
-				col_len = col->width;
-			else
-				col_len = sos_obj_attr_strlen(obj, attr);
-			size_t col_name_len = strlen(sos_attr_name(attr));
-			if (col_len < col_name_len)
-				col_len = col_name_len;
-			if (col_len < sizeof(str))
-				col_str = str;
-			else
-				col_str = malloc(col_len);
-		}
-		if (col->width > 0) {
-			fprintf(outp, "%*s ", col->width,
-				sos_obj_attr_to_str(obj, attr, col_str, col_len));
-		} else {
-			fprintf(outp, "%*s ", col_len,
-				sos_obj_attr_to_str(obj, attr, col_str, col_len));
-		}
-		if (col_str != str)
-			free(col_str);
+		char *val_s = sos_obj_attr_to_str(obj, attr, col_str_, sizeof(col_str_));
+		int val_width = strlen(val_s);
+
+		val_width = max(col->width, val_width);
+		val_width = max(val_width, strlen(col->name));
+
+		fprintf(outp, "%*s ",val_width, val_s);
 	}
 	fprintf(outp, "\n");
 }
@@ -776,7 +769,7 @@ int show_command(cmd_t cmd, av_list_t avl)
 		printf("The iterator for '%s' is empty.\n", attr_name);
 		goto out;
 	}
-	index_header(stdout, index_attr, &col_list);
+	index_header(stdout, index_attr, &col_list, obj);
 	index_row(stdout, schema, obj, &col_list, "Min: ");
 	sos_obj_put(obj);
 	obj = dsos_iter_end(iter);

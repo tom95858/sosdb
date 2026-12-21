@@ -1,6 +1,7 @@
 /* -*- c-basic-offset : 8 -*- */
 #include <pthread.h>
 #include <sys/time.h>
+#include <time.h>
 #include <sys/queue.h>
 #include <stdlib.h>
 #include <stdarg.h>
@@ -19,6 +20,19 @@
 
 int add_filter(sos_schema_t schema, sos_filter_t filt, const char *str);
 char *strcasestr(const char *haystack, const char *needle);
+
+static struct timespec query_start;
+static struct timespec query_end;
+static double query_time;
+
+static  double diff_timespec(const struct timespec *end, const struct timespec *start)
+{
+	double start_s = (double)start->tv_sec + (double)start->tv_nsec / 1e9;
+	double end_s = (double)end->tv_sec + (double)end->tv_nsec / 1e9;
+
+	return end_s - start_s;
+}
+
 
 /*
  * These are type conversion helpers for various types
@@ -322,7 +336,7 @@ void table_footer(FILE *outp, int rec_count, struct col_list_s *col_list)
 		fprintf(outp, " ");
 	}
 	fprintf(outp, "\n");
-	fprintf(outp, "Records %d\n", rec_count);
+	fprintf(outp, "Records %d, Elapsed Time %.4f\n", rec_count, query_time);
 }
 
 static void csv_footer(FILE *outp, int rec_count, struct col_list_s *col_list)
@@ -827,11 +841,14 @@ int dsosql_query_select(dsos_container_t cont, const char *select_clause)
 	}
 	header(stdout, dsos_query_index_attr(query), &col_list);
 	rec_count = 0;
+	clock_gettime(CLOCK_REALTIME, &query_start);
 	for (obj = dsos_query_next(query); obj; obj = dsos_query_next(query)) {
 		row(stdout, schema, obj, &col_list);
 		sos_obj_put(obj);
 		rec_count += 1;
 	}
+	clock_gettime(CLOCK_REALTIME, &query_end);
+	query_time = diff_timespec(&query_end, &query_start);
 	footer(stdout, rec_count, &col_list);
 	while (!TAILQ_EMPTY(&col_list)) {
 		col = TAILQ_FIRST(&col_list);
