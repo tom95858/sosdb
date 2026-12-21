@@ -89,6 +89,28 @@ sys.exit(v('$cython_version') < v('$required_cython_version'))" >/dev/null 2>&1]
 	NUMPY_PXD_PATH=`$PYTHON -c "import os, numpy; print(os.path.dirname(os.path.dirname(numpy.[__file__])))"`
 	AC_SUBST([NUMPY_PXD_PATH])
 	AC_SUBST([NUMPY_INCLUDE_PATH])
+
+	dnl Install the sosdb package where $PYTHON looks for it. The
+	dnl layout differs between RHEL/SLES and Debian/Ubuntu; see
+	dnl sos/python/python_sitedir.py. --with-python-sitedir overrides it.
+	AC_ARG_WITH([python-sitedir],
+		[AS_HELP_STRING([--with-python-sitedir=DIR],
+			[Install the sosdb Python package in DIR/sosdb @<:@default: where $PYTHON finds it under PREFIX@:>@])],
+		[SOS_PYTHON_SITEDIR=$withval],
+		[sos_py_prefix=$prefix
+		 test "x$sos_py_prefix" = xNONE && sos_py_prefix=$ac_default_prefix
+		 AC_MSG_CHECKING([where to install the sosdb Python package])
+		 sos_py_dir=`$PYTHON $srcdir/sos/python/python_sitedir.py "$sos_py_prefix"`
+		 sos_py_on_path=$?
+		 AC_MSG_RESULT([$sos_py_dir/sosdb])
+		 AS_IF([test $sos_py_on_path -ne 0],
+			[AC_MSG_WARN([$sos_py_dir is not on $PYTHON's sys.path; set PYTHONPATH to import sosdb after installing.])])
+		 dnl Keep it relative to ${prefix}, like the other install dirs.
+		 case $sos_py_dir in
+		 "$sos_py_prefix"/*) SOS_PYTHON_SITEDIR='${prefix}'"${sos_py_dir#$sos_py_prefix}" ;;
+		 *) SOS_PYTHON_SITEDIR=$sos_py_dir ;;
+		 esac])
+	AC_SUBST([SOS_PYTHON_SITEDIR])
 fi
 
 distdir=${PACKAGE_NAME}-${PACKAGE_VERSION}
