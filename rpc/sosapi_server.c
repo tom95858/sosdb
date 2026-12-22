@@ -230,6 +230,7 @@ struct dsos_query {
 	} state;
 	uint32_t count;		/* number of objects to return at a time */
 	dsos_container_id cont_id;
+	struct dsql_query *pq;
 	struct ast *ast;
 	struct ods_rbn rbn;	/* client->query_tree rbn */
 	/*
@@ -2267,6 +2268,16 @@ static int __resolve_query(struct dsos_session *client, struct dsql_query *pq)
 	if (!pq)
 		return ENOENT;
 
+	/* Create result schema */
+	char res_schema_name[32];
+	snprintf(res_schema_name, sizeof(res_schema_name), "query.%ld", pq->query_id);
+	sos_schema_t res_schema = sos_schema_new(res_schema_name);
+	if (!res_schema) {
+		rc = errno;
+		goto out;
+	}
+	pq->res_schema = res_schema;
+
 	/* Resolve from first. All the other nodes need the schema */
 	rc = __resolve_from(client, pq);
 	if (rc)
@@ -2288,6 +2299,8 @@ static int __resolve_query(struct dsos_session *client, struct dsql_query *pq)
 	rc = __resolve_ident(pq, pq->order_by);
 	if (rc)
 		goto out;
+
+	
  out:
 	return rc;
 }
@@ -2324,6 +2337,7 @@ static void __query_select(dsos_container_id cont_id, dsos_query_id query_id,
 	query_ra_discard(query);
 	if (query->ast)
 		ast_destroy(query->ast);
+	query->pq = pq;
 	query->ast = ast_create(client->sos, query->handle);
 	if (!query->ast) {
 		res->error = DSOS_ERR_MEMORY;
@@ -2402,8 +2416,8 @@ bool_t query_select2_2_svc(dsos_container_id cont_id, dsos_query_id query_id,
 		res->dsos_query_select_res_u.error_msg = strdup(err_msg);
 		return TRUE;
 	}
+	pq->query_id = query_id;
 	__query_select(cont_id, query_id, NULL, pq, res);
-	dsql_query_free(pq);
 	return TRUE;
 }
 

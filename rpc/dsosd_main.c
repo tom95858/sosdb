@@ -2,9 +2,8 @@
 /*
  * dsosd service main loop
  *
- * The rpcgen generated main runs every request for every client on a
- * single thread from svc_run(). This replaces it with a listener
- * thread that accepts TCP connections and one thread per connection:
+ * A single listener thread accepts TCP connections and assigns one thread per
+ * connection:
  *
  * - The listener polls the TCP rendezvous socket and the UDP socket.
  *   It accepts connections itself and services UDP requests inline.
@@ -17,11 +16,6 @@
  *   the handler marks the connection dead so the thread stops using
  *   the fd before it is closed and its number can be reused.
  *
- * Environment:
- *   DSOSD_PORT  Listen on this TCP port instead of an ephemeral one.
- *               If the program is already registered with the
- *               portmapper (another dsosd on this host), keep running
- *               unregistered so clients can connect with host:port.
  */
 #define _GNU_SOURCE
 #include <errno.h>

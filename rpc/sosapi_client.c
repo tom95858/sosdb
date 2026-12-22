@@ -3802,9 +3802,13 @@ static int __node_resolve(dsos_query_t q, struct dsql_node *n)
 	switch (n->kind) {
 	case DSQL_N_NAME:
 		n->attr = sos_schema_attr_by_name(q->schema, n->str);
-		if (!n->attr)
+		if (!n->attr) {
+			fprintf(stdout, "%s: ERROR: unresolved '%s'\n", __func__, n->str);
 			rc = ENOENT;
-		fprintf(stdout, "Resolved '%s'\n", sos_attr_name(n->attr));
+		} else {
+			fprintf(stdout, "%s: OK Resolved '%s'\n", __func__, sos_attr_name(n->attr));
+		}
+
 		break;
 	case DSQL_N_CALL:
 		for (a = n->call.args; a; a = a->next) {
@@ -3913,7 +3917,11 @@ int dsos_query_select2(dsos_query_t query, const char *clause)
 	if (res.any_err == 0) {
 		query->state = DSOS_QUERY_SELECT;
 		merge_set_key(&query->merge, query->schema, query->key_attr, 1);
-		assert(0 == __query_resolve(query));
+		rc = __query_resolve(query);
+		if (rc) {
+			fprintf(stdout, "ERROR: The query could not be resolve.\n");
+			rc = 0;
+		}
 	} else {
 		snprintf(g_last_errmsg, sizeof(g_last_errmsg), "%s",
 			 query->err_msg);

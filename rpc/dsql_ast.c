@@ -271,14 +271,3 @@ void dsql_query_print(FILE *fp, const struct dsql_query *q)
 		fprintf(fp, " (limit %" PRId64 ")", q->limit);
 	fprintf(fp, ")\n");
 }
-
-#if 0
-void dsql_query_walk(const struct dsql_query *query, dsql_query_walk_fn fn, void *ctxt)
-{
-	const struct dsql_select_item *si;
-
-	for (si = q->select; si; si = si->next) {
-		fn(query, si, ctxt);
-	}
-}
-#endif

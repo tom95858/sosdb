@@ -74,7 +74,6 @@ enum dsql_op {
 struct dsql_node {
 	enum dsql_node_kind kind;
 	struct dsql_loc loc;
-	int64_t width;			/* { INTEGER } */
 	sos_attr_t attr;		/* The SOS schema attribute */
 	union {
 		int64_t ival;			/* DSQL_N_INT */
@@ -135,6 +134,8 @@ struct dsql_query {
 	int64_t limit;				/* > 0 when has_limit */
 	int has_resample;
 	double resample;			/* > 0.0 when has_resample */
+	uint64_t query_id;			/* The on-the-wire query ID */
+	sos_schema_t res_schema;		/* The schema for results */
 };
 
 struct dsql_error {
