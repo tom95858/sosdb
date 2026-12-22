@@ -53,6 +53,25 @@ static void fail(const char *text, const char *why)
 	failures++;
 }
 
+static int idents_differ(const struct dsql_ident *a, const struct dsql_ident *b)
+{
+	for (; a && b; a = a->next, b = b->next) {
+		if (a->type != b->type || strcmp(a->name, b->name))
+			return 1;
+	}
+	return a || b;
+}
+
+static int widths_differ(const struct dsql_select_item *a,
+			 const struct dsql_select_item *b)
+{
+	for (; a && b; a = a->next, b = b->next) {
+		if (a->width != b->width)
+			return 1;
+	}
+	return a || b;
+}
+
 static void round_trip(const char *text)
 {
 	static char buf1[1 << 16], buf2[1 << 16];
@@ -98,6 +117,12 @@ static void round_trip(const char *text)
 	s2 = query_str(q2);
 	if (strcmp(s1, s2))
 		fail(text, s2);
+	if (widths_differ(q->select, q2->select))
+		fail(text, "select item widths differ");
+	if (idents_differ(q->from, q2->from)
+	    || idents_differ(q->group_by, q2->group_by)
+	    || idents_differ(q->order_by, q2->order_by))
+		fail(text, "identifiers differ");
 
 	if (dsql_query_encode(q2, &xq3)) {
 		fail(text, "dsql_query_encode of the decoded query");
@@ -172,6 +197,22 @@ static void invalid_queries(void)
 	xq.from.from_len = 0;
 	expect_reject("empty from list", &xq);
 	xq.from.from_len = i;
+
+	/* Names of the wrong type for their clause */
+	xq.from.from_val[0].type = DSOS_QL_ID_ATTR;
+	expect_reject("attribute in the from list", &xq);
+	xq.from.from_val[0].type = 0;
+	expect_reject("bad identifier type", &xq);
+	xq.from.from_val[0].type = DSOS_QL_ID_SCHEMA;
+	xq.order_by.order_by_len = xq.from.from_len;
+	xq.order_by.order_by_val = xq.from.from_val;
+	expect_reject("schema in the order_by clause", &xq);
+	memset(&xq.order_by, 0, sizeof(xq.order_by));
+
+	/* Column width < 0 */
+	xq.select.select_val[0].width = -1;
+	expect_reject("negative width", &xq);
+	xq.select.select_val[0].width = 0;
 
 	/* Too deep: not not not ... (a > 1) */
 	deep = xq.where;

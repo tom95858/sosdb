@@ -34,6 +34,8 @@ SAME(DSOS_QL_OP_NE, DSQL_OP_NE);
 SAME(DSOS_QL_OP_AND, DSQL_OP_AND);
 SAME(DSOS_QL_OP_OR, DSQL_OP_OR);
 SAME(DSOS_QL_OP_NOT, DSQL_OP_NOT);
+SAME(DSOS_QL_ID_ATTR, DSQL_ID_ATTR);
+SAME(DSOS_QL_ID_SCHEMA, DSQL_ID_SCHEMA);
 
 static void loc_encode(const struct dsql_loc *l, dsos_ql_loc *x)
 {
@@ -115,6 +117,10 @@ static int node_encode(const struct dsql_node *n, dsos_ql_node *x)
 	return 0;
 }
 
+/*
+ * The resolved attr/schema pointer is only meaningful to the process
+ * that set it and is not sent.
+ */
 static int idents_encode(const struct dsql_ident *id,
 			 u_int *plen, dsos_ql_ident **pval)
 {
@@ -133,6 +139,7 @@ static int idents_encode(const struct dsql_ident *id,
 		(*pval)[count].name = strdup(i->name);
 		if (!(*pval)[count].name)
 			return ENOMEM;
+		(*pval)[count].type = (dsos_ql_ident_type)i->type;
 		loc_encode(&i->loc, &(*pval)[count].loc);
 	}
 	return 0;
@@ -157,6 +164,7 @@ int dsql_query_encode(const struct dsql_query *q, dsos_ql_query *xq)
 		rc = node_encode(si->expr, &xs->expr);
 		if (rc)
 			goto err;
+		xs->width = si->width;
 		if (si->alias) {
 			rc = ENOMEM;
 			xs->alias = calloc(1, sizeof(*xs->alias));
@@ -379,13 +387,24 @@ static struct dsql_node *expr_decode(struct decode_ctx *c,
 	return node_decode(c, x, 0);
 }
 
+/*
+ * Every name in a clause must be of the given type. The attr/schema
+ * pointer is left NULL for the consumer to resolve.
+ */
 static struct dsql_ident *idents_decode(struct decode_ctx *c, u_int len,
-					const dsos_ql_ident *val)
+					const dsos_ql_ident *val,
+					enum dsql_ident_type type)
 {
 	struct dsql_ident *head = NULL, **pi = &head;
 	u_int i;
 
 	for (i = 0; i < len; i++) {
+		if ((int)val[i].type != (int)type) {
+			decode_error(c, EINVAL, &val[i].loc,
+				     "invalid identifier type %d, expected %d",
+				     (int)val[i].type, (int)type);
+			goto err;
+		}
 		*pi = calloc(1, sizeof(**pi));
 		if (!*pi) {
 			decode_error(c, ENOMEM, &val[i].loc,
@@ -395,6 +414,7 @@ static struct dsql_ident *idents_decode(struct decode_ctx *c, u_int len,
 		(*pi)->name = str_decode(c, &val[i].loc, val[i].name, "name");
 		if (!(*pi)->name)
 			goto err;
+		(*pi)->type = type;
 		loc_decode(&val[i].loc, &(*pi)->loc);
 		pi = &(*pi)->next;
 	}
@@ -438,6 +458,12 @@ struct dsql_query *dsql_query_decode(const dsos_ql_query *xq,
 		(*ps)->expr = expr_decode(&c, &xs->expr);
 		if (!(*ps)->expr)
 			goto err;
+		if (xs->width < 0) {
+			decode_error(&c, EINVAL, &xs->expr.loc,
+				     "the column width must be >= 0");
+			goto err;
+		}
+		(*ps)->width = xs->width;
 		if (xs->alias) {
 			(*ps)->alias = str_decode(&c, &xs->expr.loc,
 						  *xs->alias, "alias");
@@ -446,7 +472,8 @@ struct dsql_query *dsql_query_decode(const dsos_ql_query *xq,
 		}
 		ps = &(*ps)->next;
 	}
-	q->from = idents_decode(&c, xq->from.from_len, xq->from.from_val);
+	q->from = idents_decode(&c, xq->from.from_len, xq->from.from_val,
+				DSQL_ID_SCHEMA);
 	if (!q->from)
 		goto err;
 	if (xq->where) {
@@ -456,13 +483,15 @@ struct dsql_query *dsql_query_decode(const dsos_ql_query *xq,
 	}
 	if (xq->group_by.group_by_len) {
 		q->group_by = idents_decode(&c, xq->group_by.group_by_len,
-					    xq->group_by.group_by_val);
+					    xq->group_by.group_by_val,
+					    DSQL_ID_ATTR);
 		if (!q->group_by)
 			goto err;
 	}
 	if (xq->order_by.order_by_len) {
 		q->order_by = idents_decode(&c, xq->order_by.order_by_len,
-					    xq->order_by.order_by_val);
+					    xq->order_by.order_by_val,
+					    DSQL_ID_ATTR);
 		if (!q->order_by)
 			goto err;
 	}

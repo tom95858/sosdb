@@ -16,8 +16,13 @@
  * dsql_query_decode() treats its input as untrusted: it rejects
  * unknown node kinds and operators, missing operands, trees nested
  * more deeply than DSQL_XDR_MAX_DEPTH, and queries that the parser
- * itself would not produce (empty select or from lists, a limit or
- * resample width <= 0, or resample together with group_by).
+ * itself would not produce (empty select or from lists, a from name
+ * that is not a schema or a group_by or order_by name that is not an
+ * attribute, a column width < 0, a limit or resample width <= 0, or
+ * resample together with group_by).
+ *
+ * Resolved SOS attribute and schema pointers are not sent. They are
+ * NULL in a decoded query.
  */
 #ifndef _DSQL_XDR_H_
 #define _DSQL_XDR_H_
