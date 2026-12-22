@@ -1,3 +1,10 @@
+/* -*- c-basic-offset: 8 -*-
+ *
+ * COPYRIGHT: See COPYING at the top of this repository
+ *
+ * Implement the client side interfaces of the dsosd API.
+ *
+ */
 #define _GNU_SOURCE
 #include <sys/queue.h>
 #include <sos/sos.h>
@@ -430,6 +437,7 @@ struct dsos_query_s {
 	dsos_container_t cont;		/* The container */
 	int conn;			/* Connection index used for this query */
 	dsos_query_id *handles;		/* Server specific handle */
+	struct dsql_query *pq;		/* Parsed query */
 	struct dsos_fetch_s *fetch;	/* == merge.fetch */
 	sos_schema_t schema;		/* The schema for objects on this iterator */
 	sos_attr_t key_attr;		/* The attribute that is the key */
@@ -3717,6 +3725,7 @@ void dsos_query_destroy(dsos_query_t query)
 			__func__, rc);
 	merge_free(&query->merge);
 	sos_schema_free(query->schema);
+	dsql_query_free(query->pq);
 	free(query->handles);
 	free(query);
 }
@@ -3777,6 +3786,99 @@ int dsos_query_select(dsos_query_t query, const char *clause)
 	return res.any_err;
 }
 
+void dsos_query_print_ast(FILE *fp, dsos_query_t query)
+{
+	dsql_query_print(fp, query->pq);
+}
+
+static int __node_resolve(dsos_query_t q, struct dsql_node *n)
+{
+	int rc = 0;
+	struct dsql_node *a;
+
+	if (!n)
+		return 0;
+
+	switch (n->kind) {
+	case DSQL_N_NAME:
+		n->attr = sos_schema_attr_by_name(q->schema, n->str);
+		if (!n->attr)
+			rc = ENOENT;
+		fprintf(stdout, "Resolved '%s'\n", sos_attr_name(n->attr));
+		break;
+	case DSQL_N_CALL:
+		for (a = n->call.args; a; a = a->next) {
+			rc = __node_resolve(q, a);
+			if (rc)
+				goto out;
+		}
+		break;
+	case DSQL_N_BINOP:
+		rc = __node_resolve(q, n->binop.lhs);
+		if (rc)
+			goto out;
+		rc = __node_resolve(q, n->binop.rhs);
+		if (rc)
+			goto out;
+		break;
+	default:
+		/* Do nothing */
+
+	}
+ out:
+	return rc;
+}
+
+static int __resolve_ident(dsos_query_t q, struct dsql_ident *id)
+{
+	int rc = 0;
+	if (!id)
+		return 0;
+	for (; id; id = id->next) {
+		id->attr = sos_schema_attr_by_name(q->schema, id->name);
+		if (!id->attr) {
+			rc = ENOENT;
+			goto out;
+		}
+		fprintf(stdout, "Resolved '%s'\n", sos_attr_name(id->attr));
+	}
+ out:
+	return rc;
+}
+
+/*
+ * Resolve all NAME to attributes in the result schema.
+ */
+static int __query_resolve(dsos_query_t q)
+{
+	int rc = 0;
+	struct dsql_query *pq = q->pq;
+	const struct dsql_select_item *si;
+	if (!q->pq)
+		return ENOENT;
+	if (!q->schema)
+		return ENOENT;
+
+	/* Resolve all the NAMEs in the select item list*/
+	for (si = pq->select; si; si = si->next) {
+		rc = __node_resolve(q, si->expr);
+		if (rc)
+			goto out;
+ 	}
+	/* Resolve all the names in the where, group and order clauses */
+	rc = __node_resolve(q, pq->where);
+	if (rc)
+		goto out;
+	rc = __resolve_ident(q, pq->group_by);
+	if (rc)
+		goto out;
+	rc = __resolve_ident(q, pq->order_by);
+	if (rc)
+		goto out;
+ out:
+	return rc;
+}
+
 int dsos_query_select2(dsos_query_t query, const char *clause)
 {
 	struct dsql_query *pq;
@@ -3796,8 +3898,8 @@ int dsos_query_select2(dsos_query_t query, const char *clause)
 			 query->err_msg);
 		return DSOS_ERR_QUERY_BAD_SELECT;
 	}
+	query->pq = pq;
 	rc = dsql_query_encode(pq, &xq);
-	dsql_query_free(pq);
 	if (rc)
 		return DSOS_ERR_MEMORY;
 
@@ -3811,6 +3913,7 @@ int dsos_query_select2(dsos_query_t query, const char *clause)
 	if (res.any_err == 0) {
 		query->state = DSOS_QUERY_SELECT;
 		merge_set_key(&query->merge, query->schema, query->key_attr, 1);
+		assert(0 == __query_resolve(query));
 	} else {
 		snprintf(g_last_errmsg, sizeof(g_last_errmsg), "%s",
 			 query->err_msg);

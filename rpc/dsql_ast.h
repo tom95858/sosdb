@@ -26,6 +26,7 @@
 
 #include <stdio.h>
 #include <stdint.h>
+#include <sos/sos.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -73,6 +74,8 @@ enum dsql_op {
 struct dsql_node {
 	enum dsql_node_kind kind;
 	struct dsql_loc loc;
+	int64_t width;			/* { INTEGER } */
+	sos_attr_t attr;		/* The SOS schema attribute */
 	union {
 		int64_t ival;			/* DSQL_N_INT */
 		double fval;			/* DSQL_N_FLOAT */
@@ -98,13 +101,26 @@ struct dsql_node {
 /* An entry in the select list */
 struct dsql_select_item {
 	struct dsql_node *expr;	/* DSQL_N_STAR for '*' */
+	int64_t width;		/* Optional { width } clause */
 	char *alias;		/* from 'AS alias', or NULL */
 	struct dsql_select_item *next;
 };
 
+enum dsql_ident_type {
+	DSQL_ID_ATTR = 1,
+	DSQL_ID_SCHEMA = 2
+};
+	
 /* A name in a 'from', 'group_by' or 'order_by' clause */
 struct dsql_ident {
 	char *name;
+	/* The type specifies whether name is a schema or an attribute of a
+	 * schema */
+	enum dsql_ident_type type;
+	union {
+		sos_attr_t attr;
+		sos_schema_t schema;
+	};
 	struct dsql_loc loc;
 	struct dsql_ident *next;
 };

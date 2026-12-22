@@ -16,6 +16,9 @@
 #include <ods/ods_atomic.h>
 #include <jansson.h>
 #include "dsosql.h"
+#if 1
+#include "dsql_ast.h"
+#endif
 #undef VERSION
 
 int add_filter(sos_schema_t schema, sos_filter_t filt, const char *str);
@@ -785,11 +788,14 @@ int dsosql_query_select(dsos_container_t cont, const char *select_clause)
 		printf("%s\n", dsos_last_errmsg());
 		return dsos_last_err();
 	}
-	int rc = dsos_query_select(query, select_clause);
+	int rc = dsos_query_select2(query, select_clause);
 	if (rc) {
 		printf("Error %d: \"%s\"\n", rc, dsos_last_errmsg());
 		return rc;
 	}
+	dsos_query_print_ast(stdout, query);
+	// dsos_query_walk_ast(stdout, query, mk_columns, &ctxt);
+#if 1
 	schema = dsos_query_schema(query);
 	/* Add all the attributes in the schema to the col_list */
 	sos_attr_t attr;
@@ -821,6 +827,7 @@ int dsosql_query_select(dsos_container_t cont, const char *select_clause)
 		if (!col->width)
 			col->width = col_widths[sos_attr_type(attr)];
 	}
+#endif
 
 	switch (output_format) {
 	case TABLE:

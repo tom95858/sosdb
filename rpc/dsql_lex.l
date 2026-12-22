@@ -1,5 +1,7 @@
-/* -*- c-basic-offset: 8 -*- */
-/*
+/* -*- c-basic-offset: 8 -*-
+ *
+ * COPYRIGHT: See COPYING at the top of this repository
+ *
  * Flex scanner for DSOS/QL. See dsql_parse.y for the grammar.
  *
  * Lexical conventions, compatible with ast_lex() in ast.c:
@@ -10,7 +12,6 @@
  *  - N"..." and N'...' are explicitly quoted names, used for
  *    attribute names that contain other characters, e.g. '(' or '-'.
  *  - "..." and '...' are string constants.
- *  - Text between '{' and '}' is ignored.
  *  - '=' is a synonym for '==', and '<>' for '!='.
  */
 %{
@@ -90,7 +91,18 @@ NAME		[A-Za-z_][A-Za-z0-9_$#.]*
 %%
 
 {WS}+		/* skip white space */
-"{"[^}]*"}"	/* skip decoration */
+"{"{DIGIT}+"}"	{ /* width specification */ 
+			char *end;
+			errno = 0;
+			yylval->ival = strtoll(&yytext[1], &end, 0);
+			if (errno == ERANGE) {
+				dsql_error_set(yyextra, yylloc,
+					       "width constant '%s' is out "
+					       "of range", yytext);
+				return LEX_ERROR;
+			}
+			return WIDTH;
+		}
 "{"		{
 			dsql_error_set(yyextra, yylloc,
 				       "unterminated '{' decoration");

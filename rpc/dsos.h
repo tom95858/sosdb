@@ -132,6 +132,7 @@ extern int dsos_query_select(dsos_query_t query, const char *clause);
  * text. A syntax error is returned as DSOS_ERR_QUERY_BAD_SELECT
  * without contacting the servers; dsos_last_errmsg() describes it.
  */
+extern void dsos_query_print_ast(FILE *fp, dsos_query_t query);
 extern int dsos_query_select2(dsos_query_t query, const char *clause);
 extern sos_obj_t dsos_query_next(dsos_query_t query);
 extern sos_schema_t dsos_query_schema(dsos_query_t query);

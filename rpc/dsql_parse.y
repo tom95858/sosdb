@@ -1,5 +1,7 @@
-/* -*- c-basic-offset: 8 -*- */
-/*
+/* -*- c-basic-offset: 8 -*-
+ *
+ * COPYRIGHT: See COPYING at the top of this repository
+ *
  * Bison grammar for DSOS/QL, the SQL dialect understood by dsosd
  * and dsosql.
  *
@@ -29,6 +31,7 @@
 #include <string.h>
 #include <stdarg.h>
 #include <errno.h>
+#include <assert.h>
 }
 
 %code requires {
@@ -78,7 +81,7 @@ static struct dsql_node *mk_negate(struct dsql_pstate *ps,
 				   const struct dsql_loc *loc,
 				   struct dsql_node *operand);
 static struct dsql_ident *mk_ident(struct dsql_pstate *ps,
-				   const struct dsql_loc *loc, char *name);
+				   const struct dsql_loc *loc, enum dsql_ident_type type, char *name);
 static struct dsql_select_item *mk_select_item(struct dsql_pstate *ps,
 					       const struct dsql_loc *loc,
 					       struct dsql_node *expr,
@@ -116,6 +119,7 @@ static int dup_clause(struct dsql_pstate *ps, const struct dsql_loc *loc,
 %token <str> NAME	"name"
 %token <str> STRING	"string"
 %token <ival> INTEGER	"integer"
+%token <ival> WIDTH	"width"
 %token <fval> FLOAT	"number"
 %token SELECT		"select"
 %token FROM		"from"
@@ -138,7 +142,7 @@ static int dup_clause(struct dsql_pstate *ps, const struct dsql_loc *loc,
 %type <node> expr arg_list
 %type <sel> select_list select_item
 %type <ident> from_list from_name name_list
-%type <str> opt_alias
+%type <str> alias
 %type <fval> number
 
 %destructor { free($$); } <str>
@@ -192,7 +196,34 @@ select_item
 		if (!$$)
 			YYERROR;
 	}
-	| expr opt_alias
+	| expr
+	{
+		if (dsql_node_is_bool($1)) {
+			dsql_error_set(ps, &@1, "a comparison or boolean "
+				       "expression is not allowed in the "
+				       "select list");
+			dsql_node_free($1);
+			YYERROR;
+		}
+		$$ = mk_select_item(ps, &@$, $1, NULL);
+		if (!$$)
+			YYERROR;
+	}
+	| expr WIDTH
+	{
+		if (dsql_node_is_bool($1)) {
+			dsql_error_set(ps, &@1, "a comparison or boolean "
+				       "expression is not allowed in the "
+				       "select list");
+			dsql_node_free($1);
+			YYERROR;
+		}
+		$$ = mk_select_item(ps, &@$, $1,NULL);
+		if (!$$)
+			YYERROR;
+		$$->width = $2;
+	}
+	| expr alias
 	{
 		if (dsql_node_is_bool($1)) {
 			dsql_error_set(ps, &@1, "a comparison or boolean "
@@ -206,11 +237,25 @@ select_item
 		if (!$$)
 			YYERROR;
 	}
+	| expr alias WIDTH
+	{
+		if (dsql_node_is_bool($1)) {
+			dsql_error_set(ps, &@1, "a comparison or boolean "
+				       "expression is not allowed in the "
+				       "select list");
+			dsql_node_free($1);
+			free($2);
+			YYERROR;
+		}
+		$$ = mk_select_item(ps, &@$, $1, $2);
+		if (!$$)
+			YYERROR;
+		$$->width = $3;
+	}
 	;
 
-opt_alias
-	: %empty	{ $$ = NULL; }
-	| AS STRING	{ $$ = $2; }
+alias
+	: AS STRING	{ $$ = $2; }
 	| AS NAME	{ $$ = $2; }
 	;
 
@@ -231,21 +276,21 @@ from_list
 	;
 
 from_name
-	: NAME		{ $$ = mk_ident(ps, &@1, $1); if (!$$) YYERROR; }
-	| STRING	{ $$ = mk_ident(ps, &@1, $1); if (!$$) YYERROR; }
+	: NAME		{ $$ = mk_ident(ps, &@1, DSQL_ID_SCHEMA, $1); if (!$$) YYERROR; }
+	| STRING	{ $$ = mk_ident(ps, &@1, DSQL_ID_SCHEMA, $1); if (!$$) YYERROR; }
 	;
 
 name_list
 	: NAME
 	{
-		$$ = mk_ident(ps, &@1, $1);
+		$$ = mk_ident(ps, &@1, DSQL_ID_ATTR, $1);
 		if (!$$)
 			YYERROR;
 	}
 	| name_list ',' NAME
 	{
 		struct dsql_ident *i = $1;
-		struct dsql_ident *n = mk_ident(ps, &@3, $3);
+		struct dsql_ident *n = mk_ident(ps, &@3, DSQL_ID_ATTR, $3);
 		if (!n) {
 			dsql_ident_free($1);
 			YYERROR;
@@ -303,7 +348,7 @@ clause
 			free($2);
 			YYERROR;
 		}
-		i = mk_ident(ps, &@2, $2);
+		i = mk_ident(ps, &@2, DSQL_ID_ATTR, $2);
 		if (!i)
 			YYERROR;
 		ps->query->order_by = i;
@@ -576,7 +621,8 @@ static struct dsql_node *mk_negate(struct dsql_pstate *ps,
 }
 
 static struct dsql_ident *mk_ident(struct dsql_pstate *ps,
-				   const struct dsql_loc *loc, char *name)
+				   const struct dsql_loc *loc,
+				   enum dsql_ident_type type, char *name)
 {
 	struct dsql_ident *i = calloc(1, sizeof(*i));
 	if (!i) {
@@ -584,7 +630,10 @@ static struct dsql_ident *mk_ident(struct dsql_pstate *ps,
 		free(name);
 		return NULL;
 	}
+	assert(name);
+	assert(type);
 	i->name = name;
+	i->type = type;
 	i->loc = *loc;
 	return i;
 }

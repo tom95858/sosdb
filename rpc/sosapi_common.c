@@ -1,3 +1,6 @@
+/* -*- c-basic-offset: 8 -*-
+ * COPYRIGHT: See COPYING at the top of this repository
+ */
 #include <sys/utsname.h>
 #include <unistd.h>
 #include <sos/sos.h>

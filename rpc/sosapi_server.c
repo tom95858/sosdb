@@ -1,4 +1,6 @@
-/* -*- c-basic-offset: 8 -*- */
+/* -*- c-basic-offset: 8 -*-
+ * COPYRIGHT: See COPYING at the top of this repository
+ */
 #define _GNU_SOURCE
 #include <sos/sos.h>
 #include <inttypes.h>
@@ -124,7 +126,9 @@ static void __read_directory(void)
 		goto out;
 	}
 	printf("%-32s %-s\n", "Container Name", "Path");
-	printf("%s %s\n", "--------------------------------", "--------------------------------");
+	printf("%s %s\n",
+	       "--------------------------------",
+	       "--------------------------------");
 	const char *name;
 	json_object_foreach(server, name, entry) {
 		if (!json_is_string(entry)) {
@@ -2163,11 +2167,137 @@ static void query_ra_discard(struct dsos_query *query)
 }
 
 /*
+ * Search each ident in the from clause looking for a schema that has the
+ * attribute
+ */
+static sos_attr_t __attr_find(const struct dsql_query *pq, const char *name)
+{
+	sos_schema_t s;
+	struct dsql_ident *id;
+	sos_attr_t attr = NULL;
+
+	for (id = pq->from; id; id = id->next) {
+		assert(id->type == DSQL_ID_SCHEMA);
+		attr = sos_schema_attr_by_name(id->schema, name);
+		if (attr)
+			return attr;
+	}
+	return NULL;
+}
+
+static int __resolve_node(const struct dsql_query *pq, struct dsql_node *n)
+{
+	int rc = 0;
+	struct dsql_node *a;
+
+	if (!n)
+		return 0;
+
+	switch (n->kind) {
+	case DSQL_N_NAME:
+		n->attr = __attr_find(pq, n->str);
+		if (!n->attr)
+			rc = ENOENT;
+		fprintf(stdout, "Resolved '%s'\n", sos_attr_name(n->attr));
+		break;
+	case DSQL_N_CALL:
+		for (a = n->call.args; a; a = a->next) {
+			rc = __resolve_node(pq, a);
+			if (rc)
+				goto out;
+		}
+		break;
+	case DSQL_N_BINOP:
+		rc = __resolve_node(pq, n->binop.lhs);
+		if (rc)
+			goto out;
+		rc = __resolve_node(pq, n->binop.rhs);
+		if (rc)
+			goto out;
+		break;
+	default:
+		/* Do nothing */
+
+	}
+ out:
+	return rc;
+}
+
+static int __resolve_ident(const struct dsql_query *pq, struct dsql_ident *id)
+{
+	int rc = 0;
+	if (!id)
+		return 0;
+	for (; id; id = id->next) {
+		id->attr = __attr_find(pq, id->name);
+		if (!id->attr) {
+			rc = ENOENT;
+			goto out;
+		}
+		fprintf(stdout, "Resolved '%s'\n", sos_attr_name(id->attr));
+	}
+ out:
+	return rc;
+}
+
+static int __resolve_from(struct dsos_session *client, const struct dsql_query *pq)
+{
+	int rc = 0;
+	struct dsql_ident *id;
+
+	for (id = pq->from; id; id = id->next) {
+		id->schema = sos_schema_by_name(client->sos, id->name);
+		if (!id->schema) {
+			rc = ENOENT;
+			goto out;
+		}
+		fprintf(stdout, "Resolved schema '%s'\n", sos_schema_name(id->schema));
+	}
+ out:
+	return rc;
+}
+
+/*
+ * Resolve all NAME to attributes in the result schema.
+ */
+static int __resolve_query(struct dsos_session *client, struct dsql_query *pq)
+{
+	int rc = 0;
+	const struct dsql_select_item *si;
+	if (!pq)
+		return ENOENT;
+
+	/* Resolve from first. All the other nodes need the schema */
+	rc = __resolve_from(client, pq);
+	if (rc)
+		goto out;
+
+	/* Resolve all the NAMEs in the select item list*/
+	for (si = pq->select; si; si = si->next) {
+		rc = __resolve_node(pq, si->expr);
+		if (rc)
+			goto out;
+ 	}
+	/* Resolve the names in the where, group and order clauses */
+	rc = __resolve_node(pq, pq->where);
+	if (rc)
+		goto out;
+	rc = __resolve_ident(pq, pq->group_by);
+	if (rc)
+		goto out;
+	rc = __resolve_ident(pq, pq->order_by);
+	if (rc)
+		goto out;
+ out:
+	return rc;
+}
+
+/*
  * Plan the query 'query_str', or the already parsed 'pq', for the
  * query 'query_id' and return its result schema in 'res'.
  */
 static void __query_select(dsos_container_id cont_id, dsos_query_id query_id,
-			   char *query_str, const struct dsql_query *pq,
+			   char *query_str, struct dsql_query *pq,
 			   dsos_query_select_res *res)
 {
 	struct dsos_session *client;
@@ -2201,6 +2331,8 @@ static void __query_select(dsos_container_id cont_id, dsos_query_id query_id,
 		res->dsos_query_select_res_u.error_msg = strdup(err_msg);
 		goto out_2;
 	}
+
+	rc = __resolve_query(client, pq);
 
 	if (pq)
 		rc = ast_parse_query(query->ast, pq);

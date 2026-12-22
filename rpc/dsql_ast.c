@@ -245,8 +245,14 @@ void dsql_query_print(FILE *fp, const struct dsql_query *q)
 		if (si->alias)
 			fprintf(fp, "(as ");
 		dsql_node_print(fp, si->expr);
-		if (si->alias)
-			fprintf(fp, " '%s')", si->alias);
+		if (si->alias) {
+			if (!si->width)
+				fprintf(fp, " '%s')", si->alias);
+			else
+				fprintf(fp, " '%s'{%ld})", si->alias, si->width);
+		} else if (si->width) {
+			fprintf(fp, "{%ld}", si->width);
+		}
 	}
 	fprintf(fp, ")");
 	ident_print(fp, "from", q->from);
@@ -265,3 +271,14 @@ void dsql_query_print(FILE *fp, const struct dsql_query *q)
 		fprintf(fp, " (limit %" PRId64 ")", q->limit);
 	fprintf(fp, ")\n");
 }
+
+#if 0
+void dsql_query_walk(const struct dsql_query *query, dsql_query_walk_fn fn, void *ctxt)
+{
+	const struct dsql_select_item *si;
+
+	for (si = q->select; si; si = si->next) {
+		fn(query, si, ctxt);
+	}
+}
+#endif
