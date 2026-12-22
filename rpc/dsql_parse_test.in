@@ -37,3 +37,5 @@ select a,
 select a from s where
 select a from s;;
 select a from s where a == 1 and b > 2 or c < 3 and not d == 4
+select a{12} from s
+select a as b{20}, avg(c) {8}, d, * from s, t group_by x, y

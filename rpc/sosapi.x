@@ -256,8 +256,9 @@ struct dsos_obj_create2_res {
  *
  * The wire form of the 'struct dsql_query' built by the DSOS/QL
  * parser (dsql_parse.y, dsql_ast.h). dsql_xdr.c converts between the
- * two. The node kinds and operator codes have the same values as
- * enum dsql_node_kind and enum dsql_op in dsql_ast.h.
+ * two. The node kinds, operator codes and identifier types have the
+ * same values as enum dsql_node_kind, enum dsql_op and enum
+ * dsql_ident_type in dsql_ast.h.
  */
 enum dsos_ql_node_kind {
     DSOS_QL_N_INT = 0,
@@ -285,6 +286,11 @@ enum dsos_ql_op {
     DSOS_QL_OP_AND = 11,
     DSOS_QL_OP_OR = 12,
     DSOS_QL_OP_NOT = 13
+};
+
+enum dsos_ql_ident_type {
+    DSOS_QL_ID_ATTR = 1,
+    DSOS_QL_ID_SCHEMA = 2
 };
 
 typedef string dsos_ql_str<>;
@@ -338,11 +344,13 @@ struct dsos_ql_node {
 
 struct dsos_ql_select_item {
     dsos_ql_node expr;              /* DSOS_QL_N_STAR for '*' */
+    hyper width;                    /* '{width}', or 0 if absent */
     dsos_ql_str *alias;             /* 'as' alias, or NULL */
 };
 
 struct dsos_ql_ident {
     dsos_ql_str name;
+    dsos_ql_ident_type type;        /* what 'name' refers to */
     dsos_ql_loc loc;
 };
 
